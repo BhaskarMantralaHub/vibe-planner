@@ -374,7 +374,7 @@ $(if [ "$EC" -gt 0 ]; then
   <div style='margin:14px 0 4px;height:1px;background:#f0f0f2;font-size:1px;line-height:1px'>&nbsp;</div>
   <div style='padding-top:6px;font-size:12px;line-height:16px;font-weight:600;color:#8e8e93'>Biggest items</div>
   <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'>$TOP_ROWS</table>
-  <div style='padding-top:8px'><a href='https://viberstoolkit.com/cricket/' style='$LINK_STYLE'>All $EC expenses &rarr;</a></div>
+  <div style='padding-top:8px'><a href='https://viberstoolkit.com/cricket/?view=expenses' style='$LINK_STYLE'>All $EC expenses &rarr;</a></div>
 $CARD_CLOSE"
 fi)
 
