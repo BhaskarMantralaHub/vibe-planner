@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuthStore, type UserTeam } from '@/stores/auth-store';
 import { Text, Spinner } from '@/components/ui';
 import { ChevronDown, Check } from 'lucide-react';
+import { BRANDS } from '@/lib/brand';
 
 const DEFAULT_COLORS: Record<string, string> = {
   'sunrisers-manteca': '#0c4a6e',
@@ -59,14 +60,26 @@ function TeamWordmark({ name }: { name: string }) {
   );
 }
 
+/** Shown before anyone signs in (login, sign-up, reset screens), when no team is known yet. */
+const HOME_TEAM: UserTeam = {
+  team_id: '',
+  team_name: BRANDS.cricket.name,
+  team_slug: 'sunrisers-manteca',
+  role: '',
+  approved: true,
+  logo_url: null,
+  primary_color: null,
+};
+
 export default function TeamSwitcher() {
-  const { userTeams, currentTeamId, setCurrentTeam } = useAuthStore();
+  const { user, userTeams, currentTeamId, setCurrentTeam } = useAuthStore();
   const [open, setOpen] = useState(false);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const approvedTeams = userTeams.filter(t => t.approved);
-  const currentTeam = approvedTeams.find(t => t.team_id === currentTeamId) ?? approvedTeams[0];
+  const currentTeam = approvedTeams.find(t => t.team_id === currentTeamId) ?? approvedTeams[0]
+    ?? (user ? undefined : HOME_TEAM);
   const teamName = currentTeam?.team_name ?? 'Team';
   const isMultiTeam = approvedTeams.length > 1;
 
