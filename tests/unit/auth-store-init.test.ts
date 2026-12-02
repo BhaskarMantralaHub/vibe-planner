@@ -410,6 +410,21 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       });
     });
 
+    it('reads token_hash when the email link has a second "?" after flow=recovery', async () => {
+      // Email template appends ?token_hash to a redirectTo that already has ?flow=recovery
+      mockLocation('?flow=recovery?token_hash=abc123&type=recovery');
+      mockVerifyOtp.mockResolvedValue({ error: null });
+      mockGetSession.mockResolvedValue({ data: { session: null } });
+
+      // Run init and let the promise chain settle
+      useAuthStore.getState().init();
+      await vi.advanceTimersByTimeAsync(10);
+
+      // The token is verified and the reset form is shown, not the login screen
+      expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: 'abc123', type: 'recovery' });
+      expect(useAuthStore.getState().needsPasswordReset).toBe(true);
+    });
+
     it('on success -> sets needsPasswordReset=true and cleans URL', async () => {
       mockLocation('?token_hash=abc123&type=recovery');
       mockVerifyOtp.mockResolvedValue({ error: null });

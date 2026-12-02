@@ -148,7 +148,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
 
-    const params = new URLSearchParams(window.location.search);
+    // The reset email appends "?token_hash=…" to a redirectTo that already
+    // carries "?flow=recovery", so later "?" marks must be read as "&".
+    const [, ...queryParts] = window.location.search.split('?');
+    const params = new URLSearchParams(queryParts.join('&'));
     const tokenHash = params.get('token_hash');
     const type = params.get('type');
     const code = params.get('code');
