@@ -3,6 +3,12 @@ const AUTH_WINDOW_MS = 60_000;
 
 const attempts: number[] = [];
 
+/** Seconds left on Supabase's per-user email cooldown, e.g. "you can only request this after 7 seconds". */
+export function parseCooldownSeconds(msg: string): number | null {
+  const m = msg.toLowerCase().match(/only request this after (\d+) seconds?/);
+  return m ? Number(m[1]) : null;
+}
+
 export function sanitizeAuthError(msg: string): string {
   const lower = msg.toLowerCase();
 
@@ -15,10 +21,8 @@ export function sanitizeAuthError(msg: string): string {
   if (lower.includes('user already registered')) {
     return 'An account with this email already exists. Try signing in instead.';
   }
-  // Supabase's per-user cooldown, e.g. "you can only request this after 7 seconds"
-  const wait = lower.match(/only request this after (\d+) seconds?/);
-  if (wait) {
-    const secs = Number(wait[1]);
+  const secs = parseCooldownSeconds(msg);
+  if (secs !== null) {
     return `Please wait ${secs} second${secs === 1 ? '' : 's'} before asking again.`;
   }
   if (lower.includes('rate limit') || lower.includes('too many requests')) {

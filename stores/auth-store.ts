@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import {
   sanitizeAuthError,
+  parseCooldownSeconds,
   validatePassword,
   isRateLimited,
 } from '@/lib/auth';
@@ -33,6 +34,8 @@ interface AuthState {
   authMode: AuthMode;
   authError: string;
   syncing: boolean;
+  /** Set when Supabase says "wait N seconds" before sending another reset email. */
+  resetCooldown: { until: number; total: number } | null;
   isCloud: boolean;
   needsPasswordReset: boolean;
   userAccess: string[];
@@ -115,6 +118,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authMode: 'login',
   authError: '',
   syncing: false,
+  resetCooldown: null,
   isCloud: false,
   needsPasswordReset: readResetFlag(),
   userTeams: [],
@@ -506,11 +510,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
 
     if (error) {
+      const secs = parseCooldownSeconds(error.message);
+      if (secs !== null && secs > 0) {
+        set({ resetCooldown: { until: Date.now() + secs * 1000, total: secs }, syncing: false });
+        return;
+      }
       set({ authError: sanitizeAuthError(error.message), syncing: false });
       return;
     }
 
-    set({ authMode: 'reset-sent', syncing: false });
+    set({ authMode: 'reset-sent', resetCooldown: null, syncing: false });
   },
 
   logout: async () => {

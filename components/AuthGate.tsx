@@ -190,9 +190,28 @@ const VARIANT_CONFIG = {
   },
 };
 
+/** Milliseconds until `until`, re-rendering a few times a second while it is in the future. */
+function useMsLeft(until: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const tick = () => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= until) clearInterval(id);
+    };
+    const first = setTimeout(tick, 0);
+    const id = setInterval(tick, 250);
+    return () => { clearTimeout(first); clearInterval(id); };
+  }, [until]);
+  return until ? Math.max(0, until - now) : 0;
+}
+
 export function AuthGate({ children, variant = 'toolkit' }: { children: React.ReactNode; variant?: AuthGateVariant }) {
   const { user, loading, isCloud, authMode, authError, syncing, login, signup, resetPassword, setAuthMode, clearError, init,
-    userAccess: currentAccess, profileLoaded, userApproved } = useAuthStore();
+    userAccess: currentAccess, profileLoaded, userApproved, resetCooldown } = useAuthStore();
+  const cooldownMs = Math.min(useMsLeft(resetCooldown?.until ?? null), (resetCooldown?.total ?? 0) * 1000);
+  const cooldownSecs = Math.ceil(cooldownMs / 1000);
   const baseConfig = VARIANT_CONFIG[variant];
   const [v, setV] = useState(baseConfig);
 
@@ -534,13 +553,24 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
             </Text>
           </div>
 
-          {authError && (
+          {authError && cooldownSecs === 0 && (
             <div className="mb-4 rounded-xl border border-[var(--red)]/30 bg-[var(--red)]/10 px-3 py-2.5">
               <Text size="md" color="danger">{authError}</Text>
             </div>
           )}
 
-          <form onSubmit={(e) => { e.preventDefault(); resetPassword(email); }}>
+          {cooldownSecs > 0 && (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2.5 rounded-xl px-3.5 py-3"
+              style={{ background: `color-mix(in srgb, ${v.accentColor} 10%, transparent)` }}
+            >
+              <MailCheck size={20} className="shrink-0" style={{ color: v.accentColor }} aria-hidden />
+              <Text size="sm">We just sent you a link. Check your inbox and spam folder.</Text>
+            </div>
+          )}
+
+          <form onSubmit={(e) => { e.preventDefault(); if (cooldownSecs === 0) resetPassword(email); }}>
             <div className="mb-5">
               <Text as="label" htmlFor="forgot-email" size="sm" weight="medium" color="muted" className="mb-1 block">Email</Text>
               <input
@@ -551,14 +581,39 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={syncing}
-              className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60`}
-            >
-              {syncing && <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />}
-              Send Reset Link
-            </button>
+            {cooldownSecs > 0 && resetCooldown ? (
+              <button
+                type="button"
+                disabled
+                aria-live="polite"
+                className="relative w-full cursor-default overflow-hidden rounded-xl"
+                style={{ background: `color-mix(in srgb, ${v.accentColor} 10%, transparent)` }}
+              >
+                <span
+                  aria-hidden
+                  className="absolute inset-y-0 left-0 transition-[width] duration-300 ease-linear"
+                  style={{
+                    width: `${Math.min(100, (1 - cooldownMs / (resetCooldown.total * 1000)) * 100)}%`,
+                    background: `color-mix(in srgb, ${v.accentColor} 20%, transparent)`,
+                  }}
+                />
+                <span
+                  className="relative block px-4 py-3 text-[15px] font-semibold tabular-nums"
+                  style={{ color: v.accentColor }}
+                >
+                  Send again in {cooldownSecs} second{cooldownSecs === 1 ? '' : 's'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={syncing}
+                className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60`}
+              >
+                {syncing && <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />}
+                Send Reset Link
+              </button>
+            )}
           </form>
 
           <button

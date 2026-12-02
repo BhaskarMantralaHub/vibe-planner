@@ -1,11 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   sanitizeAuthError,
+  parseCooldownSeconds,
   validatePassword,
   isRateLimited,
   getAllowedEmails,
   isSignupEnabled,
 } from '../../lib/auth';
+
+// ─── parseCooldownSeconds ────────────────────────────────────────────
+
+describe('parseCooldownSeconds', () => {
+  it('reads the wait from Supabase cooldown message', () => {
+    // The number of seconds comes straight from Supabase text
+    expect(parseCooldownSeconds('For security purposes, you can only request this after 13 seconds.')).toBe(13);
+    expect(parseCooldownSeconds('you can only request this after 1 second')).toBe(1);
+  });
+
+  it('returns null for other errors', () => {
+    // Anything else is not a cooldown
+    expect(parseCooldownSeconds('rate limit exceeded')).toBeNull();
+  });
+});
 
 // ─── sanitizeAuthError ───────────────────────────────────────────────
 

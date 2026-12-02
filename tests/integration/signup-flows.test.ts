@@ -78,6 +78,7 @@ function resetAll() {
     authMode: 'login',
     authError: '',
     syncing: false,
+    resetCooldown: null,
     isCloud: true,
     needsPasswordReset: false,
     userAccess: [],
@@ -480,6 +481,34 @@ describe('Signup & Access Flows (Integration)', () => {
       const state = useAuthStore.getState();
       expect(state.authError).toBe('Too many attempts. Please wait a moment and try again.');
       expect(state.authMode).not.toBe('reset-sent');
+    });
+
+    it('resetPassword starts a countdown instead of an error when Supabase says to wait', async () => {
+      // Supabase refuses a second email within its per-user cooldown
+      mockResetPasswordForEmail.mockResolvedValue({
+        error: { message: 'For security purposes, you can only request this after 7 seconds.' },
+      });
+      const before = Date.now();
+
+      await useAuthStore.getState().resetPassword('user@example.com');
+
+      // The wait is kept as an end time (so the screen can count down), not as error text
+      const state = useAuthStore.getState();
+      expect(state.authError).toBe('');
+      expect(state.resetCooldown).toEqual({ until: before + 7000, total: 7 });
+      expect(state.authMode).not.toBe('reset-sent');
+      expect(state.syncing).toBe(false);
+    });
+
+    it('resetPassword clears the countdown once an email is sent', async () => {
+      // Start from an old countdown, then a send that works
+      useAuthStore.setState({ resetCooldown: { until: Date.now() - 1, total: 7 } });
+      mockResetPasswordForEmail.mockResolvedValue({ error: null });
+
+      await useAuthStore.getState().resetPassword('user@example.com');
+
+      expect(useAuthStore.getState().resetCooldown).toBeNull();
+      expect(useAuthStore.getState().authMode).toBe('reset-sent');
     });
 
     it('validates password: too short', async () => {
