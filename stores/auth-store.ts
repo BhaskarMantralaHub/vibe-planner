@@ -295,8 +295,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return false;
     }
 
-    // Keep needsPasswordReset true so the form can show success, but drop the
-    // stored flag now so the used link can't reopen the form.
+    // Drop the stored flag now so the used link can't reopen the form.
+    // ResetPasswordForm closes the form itself once this returns true.
     sessionStorage.removeItem(RESET_FLAG_KEY);
     set({ authError: '' });
     return true;

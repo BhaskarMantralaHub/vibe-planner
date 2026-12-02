@@ -94,8 +94,8 @@ function RequestAccess({ variant }: { variant: AuthGateVariant }) {
           ) : (
             <div className="mb-4 text-4xl">✅</div>
           )}
-          <Text as="h2" size="xl" weight="semibold" className="mb-2">Request Sent</Text>
-          <Text as="p" size="md" color="muted" className="mb-6 text-[15px]">
+          <Text as="h2" align="center" size="xl" weight="semibold" className="mb-2">Request Sent</Text>
+          <Text as="p" align="center" size="md" color="muted" className="mb-6 text-[15px]">
             The team admin will review your request. You&apos;ll be able to access once approved.
           </Text>
           <button onClick={logout}
@@ -118,8 +118,8 @@ function RequestAccess({ variant }: { variant: AuthGateVariant }) {
         ) : (
           <div className="mb-4 text-4xl">🔑</div>
         )}
-        <Text as="h2" size="xl" weight="semibold" className="mb-2">{config.title}</Text>
-        <Text as="p" size="md" color="muted" className="mb-2 text-[15px]">{config.subtitle}</Text>
+        <Text as="h2" align="center" size="xl" weight="semibold" className="mb-2">{config.title}</Text>
+        <Text as="p" align="center" size="md" color="muted" className="mb-2 text-[15px]">{config.subtitle}</Text>
         <Text as="p" size="sm" color="dim" className="mb-6">
           Signed in as <Text weight="medium">{user?.email}</Text>
         </Text>
@@ -354,13 +354,13 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
           >
             <KeyRound size={24} style={{ color: v.accentColor }} />
           </span>
-          <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+          <Text as="h2" align="center" size="xl" weight="semibold" tracking="tight" className="mb-2">
             Reset Link Expired
           </Text>
-          <Text as="p" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
             This password reset link has already been used or has expired.
           </Text>
-          <Text as="p" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
             {user ? "You're signed in, so there's nothing else to do." : "Ask for a new one and we'll email it to you."}
           </Text>
           {user ? (
@@ -432,13 +432,13 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
           >
             <MailCheck size={24} style={{ color: v.accentColor }} />
           </span>
-          <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+          <Text as="h2" align="center" size="xl" weight="semibold" tracking="tight" className="mb-2">
             Check Your Email
           </Text>
-          <Text as="p" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
             We sent a password reset link to your email. Tap it to choose a new password.
           </Text>
-          <Text as="p" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
             The link works once and expires in 1 hour.
           </Text>
           <button
@@ -462,8 +462,8 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
       <div className="flex min-h-[60vh] items-center justify-center px-4">
         <div className="animate-slide-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-center shadow-xl">
           <div className="mb-4 text-4xl">{config.icon}</div>
-          <Text as="h2" size="xl" weight="semibold" className="mb-2">{config.title}</Text>
-          <Text as="p" size="md" color="muted" className="mb-6 text-[15px]">{config.message}</Text>
+          <Text as="h2" align="center" size="xl" weight="semibold" className="mb-2">{config.title}</Text>
+          <Text as="p" align="center" size="md" color="muted" className="mb-6 text-[15px]">{config.message}</Text>
           <button
             onClick={() => setAuthMode('login')}
             className="w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-2.5 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
@@ -492,13 +492,13 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
           >
             <Link2Off size={24} style={{ color: 'var(--cricket)' }} />
           </span>
-          <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+          <Text as="h2" align="center" size="xl" weight="semibold" tracking="tight" className="mb-2">
             Invite Link Unavailable
           </Text>
-          <Text as="p" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
             This invitation link is no longer valid or may have expired.
           </Text>
-          <Text as="p" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
             Please ask your team admin for a new invite link to join the team.
           </Text>
           <button
@@ -526,10 +526,10 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
             >
               <KeyRound size={24} style={{ color: v.accentColor }} />
             </span>
-            <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+            <Text as="h2" align="center" size="xl" weight="semibold" tracking="tight" className="mb-2">
               Reset Password
             </Text>
-            <Text as="p" size="md" color="muted" className="text-[15px] leading-relaxed">
+            <Text as="p" align="center" size="md" color="muted" className="text-[15px] leading-relaxed">
               Enter the email you signed up with and we&apos;ll send you a link to choose a new password.
             </Text>
           </div>

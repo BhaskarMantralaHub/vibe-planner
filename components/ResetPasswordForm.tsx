@@ -1,9 +1,27 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import { useAuthStore, RESET_FLAG_KEY } from '@/stores/auth-store';
-import { Button, Alert, Card, Text, PasswordInput, MatchStatus, allRequirementsMet } from '@/components/ui';
+import { KeyRound, TriangleAlert } from 'lucide-react';
+import { Button, Alert, Text, PasswordInput, MatchStatus, allRequirementsMet } from '@/components/ui';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui';
+
+// The reset form only shows on the cricket app, so it uses the team colour
+// like the other auth cards in AuthGate.
+const ACCENT = 'var(--cricket)';
+
+function IconTile({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
+      style={{ background: `color-mix(in srgb, ${ACCENT} 10%, transparent)` }}
+      aria-hidden
+    >
+      {children}
+    </span>
+  );
+}
 
 export function ResetPasswordForm() {
   const { updatePassword, authError } = useAuthStore();
@@ -11,22 +29,11 @@ export function ResetPasswordForm() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [success, setSuccess] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
   const reqMet = allRequirementsMet(password);
   const passwordsMatch = password.length > 0 && confirm.length > 0 && password === confirm;
   const canSubmit = reqMet && passwordsMatch && !saving;
-
-  // After success, auto-transition to the app after 2 seconds
-  useEffect(() => {
-    if (!success) return;
-    const timer = setTimeout(() => {
-      useAuthStore.setState({ needsPasswordReset: false });
-      sessionStorage.removeItem(RESET_FLAG_KEY);
-    }, 2000);
-    return () => clearTimeout(timer);
-  }, [success]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,22 +53,13 @@ export function ResetPasswordForm() {
     setSaving(false);
 
     if (ok) {
-      setSuccess(true);
+      // Straight into the app; the toast confirms it worked
+      sessionStorage.removeItem(RESET_FLAG_KEY);
+      useAuthStore.setState({ needsPasswordReset: false });
+      toast.success('Password updated. You’re signed in.');
     } else {
       setError(authError || 'Failed to update password.');
     }
-  }
-
-  if (success) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <Card animate padding="lg" className="w-full max-w-sm text-center">
-          <div className="mb-4 text-4xl">✅</div>
-          <Text as="h2" size="xl" weight="semibold" className="mb-2">Password Updated</Text>
-          <Text as="p" size="md" color="muted" className="text-[15px]">You&apos;re all set. Your toolkit is loading...</Text>
-        </Card>
-      </div>
-    );
   }
 
   return (
@@ -69,9 +67,13 @@ export function ResetPasswordForm() {
       <div className="animate-slide-in w-full max-w-sm">
         <form onSubmit={handleSubmit} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 shadow-xl">
           <div className="mb-6 text-center">
-            <div className="mb-3 text-3xl">🔑</div>
-            <Text as="h2" size="xl" weight="semibold" className="mb-1 text-[22px]">Set New Password</Text>
-            <Text as="p" size="md" color="muted">Choose a strong password for your account</Text>
+            <IconTile><KeyRound size={24} style={{ color: ACCENT }} /></IconTile>
+            <Text as="h2" align="center" size="xl" weight="semibold" tracking="tight" className="mb-2">
+              Set New Password
+            </Text>
+            <Text as="p" align="center" size="md" color="muted" className="text-[15px] leading-relaxed">
+              Choose a new password for your account. You&apos;ll be signed in right after.
+            </Text>
           </div>
 
           {error && <Alert variant="error" className="mb-4">{error}</Alert>}
@@ -102,22 +104,33 @@ export function ResetPasswordForm() {
             <MatchStatus password={password} confirm={confirm} />
           </div>
 
-          <Button type="submit" variant="primary" size="xl" fullWidth disabled={!canSubmit} loading={saving}>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[var(--cricket)] to-[var(--cricket-accent)] px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving && <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />}
             Update Password
-          </Button>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowConfirm(true)}
+            className="mt-2 w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-3 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
+          >
+            Back to Login
+          </button>
         </form>
-
-        <Text as="p" size="sm" color="muted" align="center" className="mt-4">
-          Remember your password?{' '}
-          <Button variant="link" size="sm" onClick={() => setShowConfirm(true)} className="text-[13px]">
-            Back to login
-          </Button>
-        </Text>
 
         {/* Leave confirmation dialog */}
         <Dialog open={showConfirm} onOpenChange={setShowConfirm}>
           <DialogContent showClose={false} className="max-w-xs text-center">
-            <div className="mb-3 text-2xl">&#9888;&#65039;</div>
+            <span
+              className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl"
+              style={{ background: 'color-mix(in srgb, var(--red) 10%, transparent)' }}
+              aria-hidden
+            >
+              <TriangleAlert size={22} style={{ color: 'var(--red)' }} />
+            </span>
             <DialogTitle className="text-center">Leave without resetting?</DialogTitle>
             <DialogDescription className="text-center">
               Your reset link will no longer work.<br />You&apos;ll need to request a new one.

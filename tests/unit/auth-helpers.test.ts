@@ -40,6 +40,18 @@ describe('sanitizeAuthError', () => {
     );
   });
 
+  it('tells the person how long to wait when Supabase gives a cooldown', () => {
+    // Supabase's message when a reset link is asked for again too soon
+    const msg = 'For security purposes, you can only request this after 7 seconds.';
+    expect(sanitizeAuthError(msg)).toBe('Please wait 7 seconds before asking again.');
+  });
+
+  it('uses "second" for a 1-second cooldown', () => {
+    // Singular wording for a single second
+    const msg = 'For security purposes, you can only request this after 1 second.';
+    expect(sanitizeAuthError(msg)).toBe('Please wait 1 second before asking again.');
+  });
+
   it('returns friendly message for too many requests', () => {
     expect(sanitizeAuthError('Too many requests')).toBe(
       'Too many attempts. Please wait a moment and try again.'
