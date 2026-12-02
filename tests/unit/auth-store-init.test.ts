@@ -439,7 +439,7 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/cricket');
     });
 
-    it('on failure -> sets authError with expired link message', async () => {
+    it('on failure -> shows the reset-expired screen', async () => {
       mockLocation('?token_hash=expired123&type=recovery');
       mockVerifyOtp.mockResolvedValue({ error: { message: 'Token has expired' } });
       mockGetSession.mockResolvedValue({ data: { session: null } });
@@ -447,11 +447,11 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       useAuthStore.getState().init();
       await vi.advanceTimersByTimeAsync(10);
 
+      // Dedicated expired screen, no error banner on the login form
       const state = useAuthStore.getState();
       expect(state.needsPasswordReset).toBe(false);
-      expect(state.authError).toBe(
-        'This password reset link is invalid or has expired. Please request a new one using "Forgot password?" below.'
-      );
+      expect(state.authMode).toBe('reset-expired');
+      expect(state.authError).toBe('');
       expect(replaceStateSpy).toHaveBeenCalled();
     });
 
@@ -511,7 +511,7 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/cricket');
     });
 
-    it('on failure -> sets authError', async () => {
+    it('on failure -> shows the reset-expired screen', async () => {
       mockLocation('?code=bad-code');
       mockExchangeCodeForSession.mockResolvedValue({ error: { message: 'Invalid code' } });
       mockGetSession.mockResolvedValue({ data: { session: null } });
@@ -519,11 +519,10 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       useAuthStore.getState().init();
       await vi.advanceTimersByTimeAsync(10);
 
+      // Bad PKCE code lands on the same expired screen
       const state = useAuthStore.getState();
       expect(state.needsPasswordReset).toBe(false);
-      expect(state.authError).toBe(
-        'This password reset link is invalid or has expired. Please request a new one using "Forgot password?" below.'
-      );
+      expect(state.authMode).toBe('reset-expired');
     });
 
     it('sets up auth listener after code exchange completes', async () => {
@@ -724,7 +723,7 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       expect(useAuthStore.getState().needsPasswordReset).toBe(true);
     });
 
-    it('second click with no session shows expired error', async () => {
+    it('second click with no session shows the reset-expired screen', async () => {
       mockLocation('?token_hash=consumed&type=recovery');
       mockVerifyOtp.mockResolvedValue({ error: { message: 'Token expired' } });
       mockGetSession.mockResolvedValue({ data: { session: null } });
@@ -732,9 +731,10 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       useAuthStore.getState().init();
       await vi.advanceTimersByTimeAsync(10);
 
+      // Used link on another device -> expired screen
       const state = useAuthStore.getState();
       expect(state.needsPasswordReset).toBe(false);
-      expect(state.authError).toContain('invalid or has expired');
+      expect(state.authMode).toBe('reset-expired');
     });
 
     it('expired sessionStorage flag (>30 min) is treated as false by readResetFlag', async () => {

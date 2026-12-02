@@ -7,7 +7,7 @@ import {
 } from '@/lib/auth';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 
-type AuthMode = 'login' | 'signup' | 'check-email' | 'forgot' | 'reset-sent' | 'pending-approval';
+type AuthMode = 'login' | 'signup' | 'check-email' | 'forgot' | 'reset-sent' | 'reset-expired' | 'pending-approval';
 
 export interface PlayerSignupData {
   jersey_number?: number;
@@ -247,10 +247,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           set(setNeedsReset(true));
         } else {
           console.warn('[auth] password reset verification failed:', error.message);
-          set({
-            authError:
-              'This password reset link is invalid or has expired. Please request a new one using "Forgot password?" below.',
-          });
+          set({ authMode: 'reset-expired', authError: '' });
         }
       }
       setupAuthListener();
