@@ -254,163 +254,155 @@ REPORT=$(jq -n \
 echo "Report summary:"
 echo "$REPORT" | jq '{total_collected, total_spent, pool_balance, player_count, paid_count, expense_count}'
 
-# Extract values for HTML — format dollar amounts to 2 decimals (e.g. $2.71, $40.00)
-TC=$(printf "%.2f" "$(echo "$REPORT" | jq -r '.total_collected')")
-TS=$(printf "%.2f" "$(echo "$REPORT" | jq -r '.total_spent')")
-PB=$(printf "%.2f" "$(echo "$REPORT" | jq -r '.pool_balance')")
+# money — format a number as 1,234.56 (no sign; callers add "-" or "+").
+# jq has no printf, so the cents are rounded to an int and rebuilt by hand.
+JQ_MONEY='def money: (. * 100 | round) as $c | (if $c < 0 then -$c else $c end) as $a | (($a - ($a % 100)) / 100 | tostring) as $w | ($a % 100) as $f | ($w | length) as $n | ([range(0; $n)] | map($w[.:(.+1)] + (if . < $n - 1 and (($n - . - 1) % 3 == 0) then "," else "" end)) | join("")) + "." + (if $f < 10 then "0" else "" end) + ($f | tostring);'
+JQ_DATES='def mon: ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][(.[5:7] | tonumber) - 1]; def shortdate: (split("T")[0]) as $d | "\($d | mon) \($d[8:10] | tonumber)";'
+
+# Shared look: every section is its own white card on a light grey page.
+CARD_OPEN="<tr><td style='padding:0 0 12px'><table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='background:#ffffff;border:1px solid #e5e5ea;border-radius:16px'><tr><td style='padding:20px 24px'>"
+CARD_CLOSE="</td></tr></table></td></tr>"
+# card_title "Title" "right-hand note (optional)"
+card_title() {
+  printf "%s" "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'><tr><td style='font-size:17px;line-height:22px;font-weight:700;color:#1d1d1f'>$1</td><td align='right' style='font-size:13px;line-height:22px;color:#6e6e73;white-space:nowrap'>$2</td></tr></table>"
+}
+LINK_STYLE="color:#0066cc;text-decoration:none;font-size:14px;font-weight:600"
+
+TC=$(echo "$REPORT" | jq -r "$JQ_MONEY"'.total_collected | money')
+TS=$(echo "$REPORT" | jq -r "$JQ_MONEY"'.total_spent | money')
+FA=$(echo "$REPORT" | jq -r "$JQ_MONEY"'.fee_amount | money | sub("\\.00$"; "")')
+BAL=$(echo "$REPORT" | jq -r "$JQ_MONEY"'(if .pool_balance < 0 then "-" else "" end) + "$" + (.pool_balance | money)')
+BAL_COLOR=$(echo "$REPORT" | jq -r 'if .pool_balance >= 0 then "#1a7f37" else "#d70015" end')
 PC=$(echo "$REPORT" | jq -r '.player_count')
 PAID=$(echo "$REPORT" | jq -r '.paid_count')
 EC=$(echo "$REPORT" | jq -r '.expense_count')
-FA=$(printf "%.2f" "$(echo "$REPORT" | jq -r '.fee_amount')")
-BAL_COLOR=$(echo "$REPORT" | jq -r 'if .pool_balance >= 0 then "#16a34a" else "#dc2626" end')
-BAL_BG=$(echo "$REPORT" | jq -r 'if .pool_balance >= 0 then "#f0fdf4" else "#fef2f2" end')
-BAL_SIGN=$(echo "$REPORT" | jq -r 'if .pool_balance < 0 then "-" else "" end')
-BAL_ABS=$(printf "%.2f" "$(echo "$REPORT" | jq -r '.pool_balance | fabs')")
+PAID_PCT=$(echo "$REPORT" | jq -r 'if .player_count > 0 then (.paid_count * 100 / .player_count | round) else 0 end')
 
 MONTH_NAME=$(date +"%B %Y")
 MONTH_SHORT=$(date +"%B")
 MATCH_COUNT=$(echo "$MATCHES" | jq length)
+SAFE_SEASON=$(escape_html "$SEASON_NAME")
 
-# Match rows for this month
+# Matches — a small date block, then opponent and "time · Home/Away".
 MATCH_ROWS=""
 if [ "$MATCH_COUNT" -gt 0 ]; then
-  MATCH_ROWS=$(echo "$MATCHES" | jq -r "$JQ_ESC"'.[] | (.match_date | split("T")[0]) as $d | (.match_time | split(":") | (.[0] | tonumber) as $h | (.[1]) as $m | (if $h >= 12 then "PM" else "AM" end) as $ap | "\($h % 12 | if . == 0 then 12 else . end):\($m) \($ap)") as $t | (if .is_home == true then "Home" elif .is_home == false then "Away" else "" end) as $ha | (if .is_home == true then "#16a34a" elif .is_home == false then "#2563eb" else "#888" end) as $hc | "<tr><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;white-space:nowrap;color:#888;font-size:12px\">\($d)<br>\($t)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;font-weight:600\">vs \(.opponent // "" | esc)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:12px\"><span style=\"color:\($hc);font-weight:700\">\($ha)</span></td></tr>"')
+  MATCH_ROWS=$(echo "$MATCHES" | jq -r "$JQ_ESC$JQ_DATES"'
+    length as $n | to_entries[] | .key as $i | .value |
+    (.match_date | split("T")[0]) as $d |
+    (if .match_time then (.match_time | split(":") | (.[0] | tonumber) as $h | "\($h % 12 | if . == 0 then 12 else . end):\(.[1]) \(if $h >= 12 then "PM" else "AM" end)") else "" end) as $t |
+    (if .is_home == true then "Home" elif .is_home == false then "Away" else "" end) as $ha |
+    ([$t, $ha] | map(select(. != "")) | join(" · ")) as $meta |
+    (if $i < $n - 1 then "border-bottom:1px solid #f0f0f2;" else "" end) as $line |
+    "<tr><td width=\"44\" align=\"center\" valign=\"middle\" style=\"padding:10px 12px 10px 0;\($line)\"><div style=\"font-size:11px;line-height:14px;font-weight:600;color:#c2410c;text-transform:uppercase\">\($d | mon)</div><div style=\"font-size:20px;line-height:22px;font-weight:700;color:#1d1d1f\">\($d[8:10] | tonumber)</div></td>" +
+    "<td valign=\"middle\" style=\"padding:10px 0;\($line)\"><div style=\"font-size:15px;line-height:20px;font-weight:600;color:#1d1d1f\">vs \(.opponent // "" | esc)</div><div style=\"font-size:13px;line-height:18px;color:#6e6e73\">\($meta)</div></td></tr>"
+  ')
 fi
 
-# All expense rows — date, description + category, amount
-# fmt2 — format a number as a 2-decimal string (2.71, 40.00, 0.05) without
-# trailing-zero loss. jq has no native printf; this builds the string manually
-# by multiplying by 100, rounding to int, then re-inserting the decimal point.
+# Where the money went — a stacked bar by category, its legend, then the
+# three biggest items. The full list lives in the app ("All N expenses").
 CAT_LABELS='{"ground":"Jerseys","equipment":"Cricket Kit","tournament":"Tournament","food":"Food & Drinks","other":"Other"}'
-EXPENSE_ROWS=$(echo "$REPORT" | jq -r --argjson L "$CAT_LABELS" "$JQ_ESC"'
-  def fmt2: . * 100 | round | tostring |
-    if length == 1 then "0.0" + .
-    elif length == 2 then "0." + .
-    else .[:-2] + "." + .[-2:]
-    end;
-  .recent_all[] |
+CAT_COLORS='["#c2410c","#f59e0b","#0071e3","#34c759","#aeaeb2","#8e8e93"]'
+CAT_BAR=$(echo "$REPORT" | jq -r --argjson C "$CAT_COLORS" '
+  .total_spent as $tot | .categories | to_entries |
+  map(((.value.total / $tot * 100) | round | if . < 1 then 1 else . end) as $p |
+    "<td width=\"\($p)%\" style=\"height:10px;background:\($C[.key] // "#8e8e93");font-size:0;line-height:0\">&nbsp;</td>") | join("")
+' 2>/dev/null || echo "")
+CAT_ROWS=$(echo "$REPORT" | jq -r --argjson L "$CAT_LABELS" --argjson C "$CAT_COLORS" "$JQ_ESC$JQ_MONEY"'
+  .categories | to_entries[] |
+  "<tr><td width=\"20\" style=\"padding:5px 0\"><div style=\"width:10px;height:10px;border-radius:3px;background:\($C[.key] // "#8e8e93")\"></div></td><td style=\"padding:5px 0;font-size:14px;line-height:20px;color:#1d1d1f\">\(($L[.value.category] // .value.category) | esc)</td><td align=\"right\" style=\"padding:5px 0;font-size:14px;line-height:20px;font-weight:600;color:#1d1d1f;white-space:nowrap\">$\(.value.total | money)</td></tr>"
+' 2>/dev/null || echo "")
+TOP_ROWS=$(echo "$REPORT" | jq -r --argjson L "$CAT_LABELS" "$JQ_ESC$JQ_MONEY$JQ_DATES"'
+  (.recent_all | map(.amount = (.amount | tostring | tonumber)) | sort_by(-.amount) | .[:3]) as $top | ($top | length) as $n |
+  $top | to_entries[] | .key as $i | .value |
   (($L[.category] // .category) | esc) as $cat |
-  (.expense_date | split("T")[0]) as $d |
   ((.description // "") | esc) as $desc |
-  (if $desc != "" and $desc != $cat then "\($desc) <span style=\"color:#aaa\">· \($cat)</span>" else $cat end) as $label |
-  "<tr><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;color:#888;font-size:12px;white-space:nowrap\">\($d)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0\">\($label)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-weight:700\">$\(.amount | tostring | tonumber | fmt2)</td></tr>"
+  (if $desc != "" then $desc else $cat end) as $title |
+  (if $i < $n - 1 then "border-bottom:1px solid #f0f0f2;" else "" end) as $line |
+  "<tr><td style=\"padding:8px 0;\($line)\"><div style=\"font-size:14px;line-height:20px;font-weight:500;color:#1d1d1f\">\($title)</div><div style=\"font-size:12px;line-height:16px;color:#8e8e93\">\(.expense_date | shortdate) · \($cat)</div></td><td align=\"right\" valign=\"top\" style=\"padding:8px 0;\($line)font-size:14px;line-height:20px;font-weight:600;color:#1d1d1f;white-space:nowrap\">$\(.amount | money)</td></tr>"
 ' 2>/dev/null || echo "")
 
-# Sponsor rows
+# Season fee — a progress bar and only the names still to pay.
+UNPAID_CHIPS=$(echo "$REPORT" | jq -r "$JQ_ESC"'
+  .unpaid_players | sort_by(.name) | map("<span style=\"display:inline-block;margin:0 6px 6px 0;padding:4px 10px;border-radius:999px;background:#f5f5f7;font-size:13px;line-height:18px;color:#1d1d1f\">\(.name | esc)</span>") | join("")
+' 2>/dev/null || echo "")
+
 SPONSOR_COUNT=$(echo "$REPORT" | jq '.sponsors | length')
-TOTAL_SPONSORS=$(printf "%.2f" "$(echo "$REPORT" | jq -r '.total_sponsors')")
-SPONSOR_ROWS=$(echo "$REPORT" | jq -r "$JQ_ESC"'
-  def fmt2: . * 100 | round | tostring |
-    if length == 1 then "0.0" + .
-    elif length == 2 then "0." + .
-    else .[:-2] + "." + .[-2:]
-    end;
-  .sponsors[] |
-  (if .notes != "" then "\(.name | esc) <span style=\"color:#aaa\">· \(.notes | esc)</span>" else (.name | esc) end) as $label |
-  "<tr><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0\">\($label)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;color:#888;font-size:12px\">\(.date | esc)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-weight:700;color:#16a34a\">$\(.amount | fmt2)</td></tr>"
+SPONSOR_ROWS=$(echo "$REPORT" | jq -r "$JQ_ESC$JQ_MONEY$JQ_DATES"'
+  .sponsors | length as $n | to_entries[] | .key as $i | .value |
+  (if $i < $n - 1 then "border-bottom:1px solid #f0f0f2;" else "" end) as $line |
+  "<tr><td style=\"padding:8px 0;\($line)\"><div style=\"font-size:14px;line-height:20px;font-weight:500;color:#1d1d1f\">\(.name | esc)</div><div style=\"font-size:12px;line-height:16px;color:#8e8e93\">\(.date | shortdate)\(if .notes != "" then " · " + (.notes | esc) else "" end)</div></td><td align=\"right\" valign=\"top\" style=\"padding:8px 0;\($line)font-size:14px;line-height:20px;font-weight:600;color:#1a7f37;white-space:nowrap\">+$\(.amount | money)</td></tr>"
 ' 2>/dev/null || echo "")
 
-# Fee table rows — sorted A-Z, paid first then unpaid
-FEE_ROWS=$(echo "$REPORT" | jq -r "$JQ_ESC"'
-  (.paid_players | sort_by(.name)[] | "<tr style=\"background:#f0fdf4\"><td style=\"padding:8px 14px;border-bottom:1px solid #eee\">\(.name | esc)</td><td style=\"padding:8px 14px;border-bottom:1px solid #eee;text-align:right\"><span style=\"color:#16a34a;font-weight:700\">Paid</span></td></tr>"),
-  (.unpaid_players | sort_by(.name)[] | "<tr><td style=\"padding:8px 14px;border-bottom:1px solid #eee\">\(.name | esc)</td><td style=\"padding:8px 14px;border-bottom:1px solid #eee;text-align:right\"><span style=\"color:#dc2626;font-weight:700\">Unpaid</span></td></tr>")
-' 2>/dev/null || echo "")
+# Build HTML. "Hey team!" and <!--FOR_YOU--> are swapped per recipient in send_email.
+HTML="<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>$MONTH_NAME report</title></head>
+<body style='margin:0;padding:0;background:#f2f2f7'>
+<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='background:#f2f2f7'><tr><td align='center' style='padding:24px 12px 32px;font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,&quot;Helvetica Neue&quot;,Arial,sans-serif;color:#1d1d1f'>
+<table role='presentation' width='560' cellpadding='0' cellspacing='0' border='0' style='width:100%;max-width:560px'>
 
-# Build HTML (matches ShareButton PDF structure)
-HTML="<div style='font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:560px;margin:0 auto'>
+<!-- Header + balance -->
+<tr><td style='padding:0 0 12px'><table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='background:#ffffff;border:1px solid #e5e5ea;border-radius:16px'>
+  <tr><td align='center' style='padding:24px 24px 20px'>
+    <img src='https://viberstoolkit.com/sunrisers-logo.png' width='64' height='64' alt='Sunrisers Manteca crest' style='display:block;width:64px;height:64px;border:0'>
+    <div style='padding-top:8px;font-size:17px;line-height:22px;font-weight:700;color:#c2410c'>Sunrisers Manteca</div>
+    <div style='padding-top:2px;font-size:13px;line-height:18px;color:#6e6e73'>$SAFE_SEASON &middot; $MONTH_NAME report</div>
+  </td></tr>
+  <tr><td style='height:1px;background:#e5e5ea;font-size:1px;line-height:1px'>&nbsp;</td></tr>
+  <tr><td style='padding:20px 24px 24px'>
+    <div style='font-size:22px;line-height:28px;font-weight:700;color:#1d1d1f'>Hey team!</div>
+    <div style='padding-top:4px;font-size:15px;line-height:22px;color:#3a3a3c'>Here&#39;s how $MONTH_SHORT went for the team.</div>
+    <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:20px;background:#f5f5f7;border-radius:14px'><tr><td style='padding:18px'>
+      <div style='font-size:13px;line-height:18px;color:#6e6e73'>Team pool balance</div>
+      <div style='padding-top:2px;font-size:34px;line-height:40px;font-weight:700;color:$BAL_COLOR'>$BAL</div>
+      <div style='padding-top:10px;font-size:13px;line-height:18px;color:#6e6e73'><b style='color:#1d1d1f'>\$$TC</b> collected &nbsp;&nbsp; <b style='color:#1d1d1f'>\$$TS</b> spent</div>
+    </td></tr></table>
+  </td></tr>
+</table></td></tr>
 
-<!-- Banner -->
-<div style='background:linear-gradient(135deg,#14325a,#234e82);padding:24px 28px;border-radius:16px 16px 0 0'>
-  <div style='font-size:11px;color:#c8bea0;text-transform:uppercase;letter-spacing:1px'>Monthly Report</div>
-  <div style='font-size:22px;font-weight:800;color:#fff;margin-top:4px'>Sunrisers Manteca</div>
-  <div style='font-size:13px;color:#e8e0c8;margin-top:2px'>$(escape_html "$SEASON_NAME") &mdash; $MONTH_NAME</div>
-</div>
+<!--FOR_YOU-->
 
-<div style='background:#fff;border-left:1px solid #e0e4ef;border-right:1px solid #e0e4ef;padding:16px 28px 0'>
-  <div style='font-size:15px;color:#1e1e2f'>Hey team! Here is your monthly summary for <b>$MONTH_NAME</b>.</div>
-  <div style='height:1px;background:#e5e7eb;margin-top:16px'></div>
-</div>
+$(if [ "$MATCH_COUNT" -gt 0 ]; then
+  printf "%s" "$CARD_OPEN$(card_title "Matches in $MONTH_SHORT" "")
+  <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:8px'>$MATCH_ROWS</table>
+  <div style='padding-top:10px'><a href='https://viberstoolkit.com/cricket/schedule/' style='$LINK_STYLE'>Full schedule &rarr;</a></div>
+$CARD_CLOSE"
+fi)
 
-<div style='background:#fff;border-left:1px solid #e0e4ef;border-right:1px solid #e0e4ef'>
+$(if [ "$EC" -gt 0 ]; then
+  printf "%s" "$CARD_OPEN$(card_title "Where the money went" "This season &middot; \$$TS")
+  <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:14px;border-radius:999px;overflow:hidden'><tr>$CAT_BAR</tr></table>
+  <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:12px'>$CAT_ROWS</table>
+  <div style='margin:14px 0 4px;height:1px;background:#f0f0f2;font-size:1px;line-height:1px'>&nbsp;</div>
+  <div style='padding-top:6px;font-size:12px;line-height:16px;font-weight:600;color:#8e8e93'>Biggest items</div>
+  <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'>$TOP_ROWS</table>
+  <div style='padding-top:8px'><a href='https://viberstoolkit.com/cricket/' style='$LINK_STYLE'>All $EC expenses &rarr;</a></div>
+$CARD_CLOSE"
+fi)
 
-<!-- Upcoming Matches This Month -->
-$(if [ "$MATCH_COUNT" -gt 0 ]; then echo "
-<div style='padding:20px 28px'>
-  <div style='font-size:15px;font-weight:700;color:#1e1e2f'>Matches in $MONTH_SHORT ($MATCH_COUNT)</div>
-  <table width='100%' cellpadding='0' cellspacing='0' border='0' style='font-size:13px;margin-top:10px'>
-    $MATCH_ROWS
-  </table>
-  <div style='margin-top:8px'><a href='https://viberstoolkit.com/cricket/schedule/' style='color:#4DBBEB;text-decoration:none;font-size:12px;font-weight:600'>View Full Schedule →</a></div>
-</div>
-<div style='padding:0 28px'><div style='height:1px;background:#e5e7eb'></div></div>"; fi)
+$CARD_OPEN$(card_title "Season fee" "\$$FA per player")
+  <div style='padding-top:12px;font-size:15px;line-height:20px;color:#1d1d1f'><b style='color:#1a7f37'>$PAID of $PC</b> players have paid</div>
+  <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:8px;background:#f0f0f2;border-radius:999px'><tr><td width='$PAID_PCT%' style='height:8px;background:#34c759;border-radius:999px;font-size:0;line-height:0'>&nbsp;</td><td style='font-size:0;line-height:0'>&nbsp;</td></tr></table>
+  $(if [ -n "$UNPAID_CHIPS" ]; then
+    printf "%s" "<div style='padding-top:14px;font-size:13px;line-height:18px;color:#6e6e73'>Still to pay</div><div style='padding-top:6px'>$UNPAID_CHIPS</div>"
+  else
+    printf "%s" "<div style='padding-top:12px;font-size:14px;line-height:20px;color:#1a7f37'>Everyone has paid. Thank you!</div>"
+  fi)
+$CARD_CLOSE
 
-<!-- Pool Fund Summary -->
-<div style='padding:24px 28px 16px'>
-  <div style='font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:1px;margin-bottom:12px'>Pool Fund</div>
-  <table width='100%' cellpadding='0' cellspacing='4' border='0'><tr>
-    <td width='33%' align='center' style='padding:14px 6px;background:#eff6ff;border-radius:10px'>
-      <div style='font-size:26px;font-weight:800;color:#2563eb'>\$$TC</div>
-      <div style='font-size:10px;color:#6b7280;margin-top:3px'>COLLECTED</div>
-    </td>
-    <td width='33%' align='center' style='padding:14px 6px;background:#fef3c7;border-radius:10px'>
-      <div style='font-size:26px;font-weight:800;color:#d97706'>\$$TS</div>
-      <div style='font-size:10px;color:#6b7280;margin-top:3px'>SPENT</div>
-    </td>
-    <td width='33%' align='center' style='padding:14px 6px;background:$BAL_BG;border-radius:10px'>
-      <div style='font-size:26px;font-weight:800;color:$BAL_COLOR'>$BAL_SIGN\$$BAL_ABS</div>
-      <div style='font-size:10px;color:#6b7280;margin-top:3px'>BALANCE</div>
-    </td>
-  </tr></table>
-</div>
-
-<div style='padding:0 28px'><div style='height:1px;background:#e5e7eb'></div></div>
-
-<!-- Expenses -->
-<div style='padding:20px 28px'>
-  <div style='font-size:15px;font-weight:700;color:#1e1e2f'>Expenses &mdash; \$$TS total ($EC transactions)</div>
-  <table width='100%' cellpadding='0' cellspacing='0' border='0' style='font-size:13px;margin-top:10px'>
-    <tr style='background:#f8f9fb'><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase'>Date</td><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase'>Description</td><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;text-align:right'>Amount</td></tr>
-    $EXPENSE_ROWS
-  </table>
-</div>
-
-<!-- Per-player splits (substituted in send_email — sits below Expenses) -->
-<!--SPLITS_FOR_PLAYER-->
-
-<!-- Per-player umpiring duties (substituted in send_email) -->
-<!--UMPIRING_FOR_PLAYER-->
-
-<div style='padding:0 28px'><div style='height:1px;background:#e5e7eb'></div></div>
-
-<!-- Sponsorships -->
-$(if [ "$SPONSOR_COUNT" -gt 0 ]; then echo "
-<div style='padding:20px 28px'>
-  <div style='font-size:15px;font-weight:700;color:#1e1e2f'>Sponsorships &mdash; \$$TOTAL_SPONSORS total</div>
-  <table width='100%' cellpadding='0' cellspacing='0' border='0' style='font-size:13px;margin-top:10px'>
-    <tr style='background:#f8f9fb'><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase'>Sponsor</td><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase'>Date</td><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;text-align:right'>Amount</td></tr>
-    $SPONSOR_ROWS
-  </table>
-</div>
-<div style='padding:0 28px'><div style='height:1px;background:#e5e7eb'></div></div>"; fi)
-
-<!-- Season Fees -->
-<div style='padding:20px 28px'>
-  <div style='font-size:15px;font-weight:700;color:#1e1e2f'>Season Fee — \$$FA / player</div>
-  <div style='margin-top:4px;font-size:13px'><span style='color:#16a34a;font-weight:700'>$PAID paid</span> <span style='color:#9ca3af'>of $PC players</span></div>
-  <table width='100%' cellpadding='0' cellspacing='0' border='0' style='font-size:13px;margin-top:10px'>
-    <tr style='background:#f8f9fb'><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase'>Player</td><td style='padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;text-align:right'>Status</td></tr>
-    $FEE_ROWS
-  </table>
-</div>
-
-</div>
+$(if [ "$SPONSOR_COUNT" -gt 0 ]; then
+  printf "%s" "$CARD_OPEN$(card_title "Thanks to our sponsors" "")
+  <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:6px'>$SPONSOR_ROWS</table>
+$CARD_CLOSE"
+fi)
 
 <!-- Footer -->
-<div style='background:#f8f9fb;border:1px solid #e0e4ef;border-top:none;border-radius:0 0 16px 16px;padding:16px 28px;text-align:center'>
-  <a href='https://viberstoolkit.com/cricket/' style='color:#4DBBEB;text-decoration:none;font-size:13px;font-weight:600'>View Full Details</a>
-  <div style='font-size:11px;color:#9ca3af;margin-top:6px'>Designed by Bhaskar Mantrala &mdash; viberstoolkit.com</div>
-</div>
-</div>"
+<tr><td align='center' style='padding:8px 8px 0'>
+  <a href='https://viberstoolkit.com/cricket/' style='$LINK_STYLE'>Open the team app</a>
+  <div style='padding-top:8px;font-size:12px;line-height:18px;color:#8e8e93'>Sunrisers Manteca &middot; <a href='https://viberstoolkit.com/cricket/' style='color:#8e8e93;text-decoration:underline'>viberstoolkit.com/cricket</a></div>
+</td></tr>
+
+</table>
+</td></tr></table>
+</body></html>"
 
 # Send individualized emails (one per player with personalized greeting)
 SUBJECT="Sunrisers Manteca Cricket Team — $MONTH_NAME Monthly Report"
@@ -435,12 +427,7 @@ build_splits_section() {
   echo "$SPLITS" | jq -r \
     --arg pid "$PID" \
     --argjson nameMap "$PLAYER_NAME_MAP" \
-    --argjson settlements "$SETTLEMENTS" "$JQ_ESC"'
-    def fmt2: . * 100 | round | tostring |
-      if length == 1 then "0.0" + .
-      elif length == 2 then "0." + .
-      else .[:-2] + "." + .[-2:]
-      end;
+    --argjson settlements "$SETTLEMENTS" "$JQ_ESC$JQ_MONEY$JQ_DATES"'
 
     [.[] | select(.paid_by == $pid)] as $paid |
     [.[] | select(any(.cricket_split_shares[]?; .player_id == $pid))] as $shared |
@@ -474,35 +461,21 @@ build_splits_section() {
     # Hide if (a) no participation OR (b) settled (|balance| < 1¢)
     if ($paidCount + $sharedCount) == 0 or (($netBalance | fabs) < 0.01) then "" else
       ([.[] | select(.paid_by == $pid or any(.cricket_split_shares[]?; .player_id == $pid))]
-        | unique_by(.id) | sort_by(.split_date) | reverse | .[:5]
-        | map(
-            (($nameMap[.paid_by] // "Someone") | esc) as $payerName |
-            (if .paid_by == $pid then "You paid" else "\($payerName) paid" end) as $paidByLabel |
-            ([.cricket_split_shares[]? | select(.player_id == $pid) | .share_amount | tostring | tonumber] | add // 0) as $myShare |
-            "<tr><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0\">\((.description // .category) | esc)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;color:#888;font-size:12px\">\($paidByLabel) · $\(.amount | tostring | tonumber | fmt2)</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-weight:700\">$\($myShare | fmt2)</td></tr>"
-          ) | join("")
-      ) as $rows |
-
-      "<div style=\"padding:0 28px\"><div style=\"height:1px;background:#e5e7eb\"></div></div>" +
-      "<div style=\"padding:20px 28px\">" +
-      "<div style=\"font-size:15px;font-weight:700;color:#1e1e2f\">Your open splits</div>" +
-      "<div style=\"margin-top:2px;font-size:11px;color:#9ca3af\">Personal — only shown to you. Hidden when fully settled.</div>" +
-      "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"4\" border=\"0\" style=\"margin-top:10px\"><tr>" +
-      "<td width=\"50%\" align=\"center\" style=\"padding:14px 6px;background:#f0fdf4;border-radius:10px\">" +
-      "<div style=\"font-size:22px;font-weight:800;color:#16a34a\">$\($paidTotal | fmt2)</div>" +
-      "<div style=\"font-size:10px;color:#6b7280;margin-top:3px\">YOU PAID · \($paidCount) split" + (if $paidCount == 1 then "" else "s" end) + "</div>" +
-      "</td>" +
-      "<td width=\"50%\" align=\"center\" style=\"padding:14px 6px;background:#fef3c7;border-radius:10px\">" +
-      "<div style=\"font-size:22px;font-weight:800;color:#d97706\">$\($sharedTotal | fmt2)</div>" +
-      "<div style=\"font-size:10px;color:#6b7280;margin-top:3px\">YOUR SHARE · \($sharedCount) split" + (if $sharedCount == 1 then "" else "s" end) + "</div>" +
-      "</td>" +
-      "</tr></table>" +
-      "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"font-size:13px;margin-top:14px\">" +
-      "<tr style=\"background:#f8f9fb\"><td style=\"padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase\">Description</td><td style=\"padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase\">Paid by · Total</td><td style=\"padding:8px 14px;font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;text-align:right\">Your share</td></tr>" +
-      $rows +
-      "</table>" +
-      "<div style=\"margin-top:8px\"><a href=\"https://viberstoolkit.com/cricket/#splits\" style=\"color:#4DBBEB;text-decoration:none;font-size:12px;font-weight:600\">View all splits →</a></div>" +
-      "</div>"
+        | unique_by(.id) | sort_by(.split_date) | reverse) as $mine |
+      $mine[0] as $latest |
+      (($nameMap[$latest.paid_by] // "Someone") | esc) as $payer |
+      (if $latest.paid_by == $pid then "You paid" else "\($payer) paid" end) as $who |
+      (($latest.description // $latest.category // "a split") | esc) as $what |
+      (($mine | length) - 1) as $more |
+      (if $netBalance < 0 then "You owe $\($netBalance | money) in splits"
+       else "You&#39;re owed $\($netBalance | money) in splits" end) as $title |
+      ("\($who) for \($what)"
+        + (if $latest.split_date then " · " + ($latest.split_date | shortdate) else "" end)
+        + (if $more > 0 then " · +\($more) more" else "" end)) as $sub |
+      "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>" +
+      "<td width=\"36\" valign=\"middle\" style=\"padding-right:12px\"><img src=\"https://viberstoolkit.com/email/report-money.png\" width=\"36\" height=\"36\" alt=\"\" style=\"display:block;width:36px;height:36px;border:0\"></td>" +
+      "<td valign=\"middle\"><div style=\"font-size:15px;line-height:20px;font-weight:600;color:#1d1d1f\">\($title)</div><div style=\"font-size:13px;line-height:18px;color:#6e6e73\">\($sub)</div></td>" +
+      "</tr></table>"
     end
   '
 }
@@ -520,7 +493,7 @@ build_umpiring_section() {
   echo "$DUTIES" | jq -r \
     --arg pid "$PID" \
     --arg today "$TODAY_PT" \
-    --argjson target "$DUTY_TARGET" "$JQ_ESC"'
+    --argjson target "$DUTY_TARGET" "$JQ_ESC$JQ_DATES"'
     # Only the recipient'"'"'s rows.
     (map(select(.assigned_player_id == $pid))) as $mine |
     ([$mine[] | select(.status == "completed")] | length) as $doneCount |
@@ -530,53 +503,20 @@ build_umpiring_section() {
     ([.[] | select(.status == "open" and .match_date >= $today)] | length) as $openSlots |
 
     if ($doneCount == 0 and ($upcoming | length) == 0 and $openSlots == 0) then "" else
-      ($upcoming | map(
-        "<tr><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;font-weight:600\">"
-          + (((.team_a | sub("^MTCA ";"")) | esc) + " v " + ((.team_b | sub("^MTCA ";"")) | esc))
-          + "</td><td style=\"padding:8px 14px;border-bottom:1px solid #f0f0f0;color:#888;font-size:12px\">"
-          + (.match_date | esc) + (if .match_time then " · " + (.match_time | esc) else "" end)
-          + (if .venue then "<br>" + (.venue | esc) else "" end)
-          + "</td></tr>"
-      ) | join("")) as $rows |
-
-      "<div style=\"padding:0 28px\"><div style=\"height:1px;background:#e5e7eb\"></div></div>" +
-      "<div style=\"padding:20px 28px\">" +
-      "<div style=\"font-size:15px;font-weight:700;color:#1e1e2f\">Your umpiring</div>" +
-      "<div style=\"margin-top:2px;font-size:11px;color:#9ca3af\">Personal — only shown to you.</div>" +
-
-      # Stat tiles: what you have stood, and what is still unclaimed team-wide.
-      "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"4\" border=\"0\" style=\"margin-top:10px\"><tr>" +
-      "<td width=\"50%\" align=\"center\" style=\"padding:14px 6px;background:"
-        + (if $doneCount >= $target then "#f0fdf4" else "#fef3c7" end) + ";border-radius:10px\">" +
-      "<div style=\"font-size:22px;font-weight:800;color:"
-        + (if $doneCount >= $target then "#16a34a" else "#d97706" end) + "\">"
-        + ($doneCount | tostring) + "</div>" +
-      "<div style=\"font-size:10px;color:#6b7280;margin-top:3px\">YOU HAVE STOOD · TARGET "
-        + ($target | tostring) + "</div>" +
-      "</td>" +
-      "<td width=\"50%\" align=\"center\" style=\"padding:14px 6px;background:#f8f9fb;border-radius:10px\">" +
-      "<div style=\"font-size:22px;font-weight:800;color:#4DBBEB\">" + ($openSlots | tostring) + "</div>" +
-      "<div style=\"font-size:10px;color:#6b7280;margin-top:3px\">DUTIES STILL UNCLAIMED</div>" +
-      "</td>" +
-      "</tr></table>" +
-
       (if ($upcoming | length) > 0 then
-        "<div style=\"margin-top:14px;font-size:12px;font-weight:700;color:#1e1e2f\">You are down for</div>" +
-        "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"font-size:13px;margin-top:6px\">"
-          + $rows + "</table>"
-       else "" end) +
-
+        ($upcoming[0] | "Next: " + (((.team_a | sub("^MTCA ";"")) | esc) + " v " + ((.team_b | sub("^MTCA ";"")) | esc))
+          + " · " + (.match_date | shortdate) + (if .match_time then ", " + (.match_time | esc) else "" end))
       # The nudge only fires when there is both a gap AND something to claim —
       # asking someone to sign up when nothing is open is just noise.
-      (if $doneCount < $target and $openSlots > 0 then
-        "<div style=\"margin-top:14px;padding:12px 14px;background:#fff7ed;border-radius:10px;font-size:13px;color:#9a3412\">"
-        + "You have not stood yet this season, and " + ($openSlots | tostring)
-        + (if $openSlots == 1 then " duty still needs" else " duties still need" end)
-        + " an umpire. Please help if you can 🙏</div>"
-       else "" end) +
-
-      "<div style=\"margin-top:10px\"><a href=\"https://viberstoolkit.com/cricket/umpiring\" style=\"color:#4DBBEB;text-decoration:none;font-size:12px;font-weight:600\">View umpiring duties →</a></div>" +
-      "</div>"
+      elif $doneCount < $target and $openSlots > 0 then
+        ($openSlots | tostring) + (if $openSlots == 1 then " duty still needs" else " duties still need" end)
+          + " an umpire. Please help if you can."
+      elif $doneCount >= $target then "Target reached. Thank you!"
+      else "No open duties right now." end) as $sub |
+      "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>" +
+      "<td width=\"36\" valign=\"middle\" style=\"padding-right:12px\"><img src=\"https://viberstoolkit.com/email/report-umpire.png\" width=\"36\" height=\"36\" alt=\"\" style=\"display:block;width:36px;height:36px;border:0\"></td>" +
+      "<td valign=\"middle\"><div style=\"font-size:15px;line-height:20px;font-weight:600;color:#1d1d1f\">Umpiring: \($doneCount) of \($target) done</div><div style=\"font-size:13px;line-height:18px;color:#6e6e73\">\($sub)</div></td>" +
+      "</tr></table>"
     end
   '
 }
@@ -596,10 +536,27 @@ send_email() {
     # section above is safe.
     UMPIRING_SECTION=$(build_umpiring_section "$PID")
   fi
+  # One "Just for you" card holds both personal rows; it is left out when
+  # the recipient has neither open splits nor umpiring to show.
+  local FOR_YOU=""
+  if [ -n "$SPLITS_SECTION$UMPIRING_SECTION" ]; then
+    local ROWS="$SPLITS_SECTION"
+    if [ -n "$SPLITS_SECTION" ] && [ -n "$UMPIRING_SECTION" ]; then
+      ROWS="$ROWS<div style='margin:14px 0;height:1px;background:#f0f0f2;font-size:1px;line-height:1px'>&nbsp;</div>"
+    fi
+    ROWS="$ROWS$UMPIRING_SECTION"
+    local BTN_LABEL="See umpiring duties"
+    local BTN_HREF="https://viberstoolkit.com/cricket/umpiring"
+    if [ -n "$SPLITS_SECTION" ]; then
+      BTN_LABEL="Settle up in the app"
+      BTN_HREF="https://viberstoolkit.com/cricket/#splits"
+    fi
+    FOR_YOU="$CARD_OPEN$(card_title "Just for you" "Only you see this")<div style='padding-top:14px'>$ROWS</div>"
+    FOR_YOU="$FOR_YOU<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:18px'><tr><td align='center' style='background:#0071e3;border-radius:12px'><a href='$BTN_HREF' style='display:block;padding:12px 16px;color:#ffffff;font-size:15px;line-height:20px;font-weight:600;text-decoration:none'>$BTN_LABEL</a></td></tr></table>$CARD_CLOSE"
+  fi
   # Bash parameter substitution (safe — no sed special char issues)
   local PERSONALIZED_HTML="${HTML//Hey team!/Hey $SAFE_FIRST!}"
-  PERSONALIZED_HTML="${PERSONALIZED_HTML//<!--SPLITS_FOR_PLAYER-->/$SPLITS_SECTION}"
-  PERSONALIZED_HTML="${PERSONALIZED_HTML//<!--UMPIRING_FOR_PLAYER-->/$UMPIRING_SECTION}"
+  PERSONALIZED_HTML="${PERSONALIZED_HTML//<!--FOR_YOU-->/$FOR_YOU}"
 
   local PAYLOAD=$(jq -n \
     --arg to "$EMAIL" \
