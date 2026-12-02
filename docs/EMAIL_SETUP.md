@@ -11,7 +11,7 @@ Transactional emails (signup confirmation, password reset) are sent via **Resend
    - Username: `resend`
    - Password: Resend API key (`re_...`)
    - Sender: `noreply@viberstoolkit.com`
-   - Sender name: `Viber's Toolkit`
+   - Sender name: `Sunrisers Manteca` (matches the monthly report; applies to every Supabase auth email)
 
 ## How It Works
 - Supabase Auth composes emails using templates in `docs/email-templates/`
@@ -30,6 +30,6 @@ Transactional emails (signup confirmation, password reset) are sent via **Resend
 Branded email templates are in `docs/email-templates/`:
 - `reset-password.html` — Password reset (uses `{{ .RedirectTo }}` + `{{ .TokenHash }}` for cross-browser support)
 - `confirm-signup.html` — Signup confirmation
-- `password-changed.html` — Password change notification (for future custom SMTP)
+- `password-changed.html` — Password change notification (uses `{{ .Email }}`)
 
-Configure in Supabase Dashboard > Authentication > Email Templates.
+Paste them in Supabase Dashboard > Authentication > Emails. Reset password and signup are on the Templates tab; password changed is on the Security tab. Images load from `https://viberstoolkit.com/email/`, so deploy the site before changing a template that adds a new image.
