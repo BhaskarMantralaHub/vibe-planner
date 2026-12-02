@@ -2,11 +2,33 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   sanitizeAuthError,
   parseCooldownSeconds,
+  isValidEmail,
   validatePassword,
   isRateLimited,
   getAllowedEmails,
   isSignupEnabled,
 } from '../../lib/auth';
+
+// ─── isValidEmail ────────────────────────────────────────────────────
+
+describe('isValidEmail', () => {
+  it('accepts normal emails, with spaces around them', () => {
+    // Everyday addresses, including subdomains and a pasted trailing space
+    expect(isValidEmail('player@example.com')).toBe(true);
+    expect(isValidEmail('first.last@mail.co.uk')).toBe(true);
+    expect(isValidEmail('  BhaskarMantrala@icloud.com ')).toBe(true);
+  });
+
+  it('rejects emails with a missing or broken ending', () => {
+    // Typos that the browser's own check lets through
+    expect(isValidEmail('player@icloud')).toBe(false);
+    expect(isValidEmail('player@icloud.')).toBe(false);
+    expect(isValidEmail('player@icloud.c')).toBe(false);
+    // Missing the @, or extra spaces inside
+    expect(isValidEmail('player.icloud.com')).toBe(false);
+    expect(isValidEmail('play er@icloud.com')).toBe(false);
+  });
+});
 
 // ─── parseCooldownSeconds ────────────────────────────────────────────
 

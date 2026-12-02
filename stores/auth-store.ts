@@ -3,6 +3,7 @@ import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import {
   sanitizeAuthError,
   parseCooldownSeconds,
+  isValidEmail,
   validatePassword,
   isRateLimited,
 } from '@/lib/auth';
@@ -36,6 +37,10 @@ interface AuthState {
   syncing: boolean;
   /** Set when Supabase says "wait N seconds" before sending another reset email. */
   resetCooldown: { until: number; total: number } | null;
+  /** Shown under the reset form's email box, e.g. for a typo. */
+  resetEmailError: string;
+  /** The email the last reset link was requested for. */
+  resetSentTo: string;
   isCloud: boolean;
   needsPasswordReset: boolean;
   userAccess: string[];
@@ -119,6 +124,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authError: '',
   syncing: false,
   resetCooldown: null,
+  resetEmailError: '',
+  resetSentTo: '',
   isCloud: false,
   needsPasswordReset: readResetFlag(),
   userTeams: [],
@@ -486,10 +493,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   resetPassword: async (email: string) => {
-    set({ authError: '', syncing: true });
+    set({ authError: '', resetEmailError: '', syncing: true });
 
-    if (!email.trim()) {
+    email = email.trim();
+    if (!email) {
       set({ authError: 'Please enter your email.', syncing: false });
+      return;
+    }
+    if (!isValidEmail(email)) {
+      set({ resetEmailError: 'That email looks incomplete. Check it ends with something like .com.', syncing: false });
       return;
     }
 
@@ -519,7 +531,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
 
-    set({ authMode: 'reset-sent', resetCooldown: null, syncing: false });
+    // Supabase answers the same whether or not the email has an account (so
+    // strangers can't test emails), so the next screen must not claim it was sent.
+    set({ authMode: 'reset-sent', resetSentTo: email, resetCooldown: null, syncing: false });
   },
 
   logout: async () => {
@@ -602,6 +616,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   clearError: () => {
-    set({ authError: '' });
+    set({ authError: '', resetEmailError: '' });
   },
 }));

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { PLAYER_ROLES, BATTING_STYLES, BOWLING_STYLES, SHIRT_SIZES } from '@/app/(tools)/cricket/lib/constants';
-import { Target, Star, Link2Off, KeyRound, MailCheck } from 'lucide-react';
+import { Target, Star, Link2Off, KeyRound, MailCheck, CircleAlert } from 'lucide-react';
 import { GiCricketBat, GiBaseballGlove, GiTennisBall } from 'react-icons/gi';
 import { MdSportsCricket } from 'react-icons/md';
 
@@ -209,7 +209,7 @@ function useMsLeft(until: number | null): number {
 
 export function AuthGate({ children, variant = 'toolkit' }: { children: React.ReactNode; variant?: AuthGateVariant }) {
   const { user, loading, isCloud, authMode, authError, syncing, login, signup, resetPassword, setAuthMode, clearError, init,
-    userAccess: currentAccess, profileLoaded, userApproved, resetCooldown } = useAuthStore();
+    userAccess: currentAccess, profileLoaded, userApproved, resetCooldown, resetEmailError, resetSentTo } = useAuthStore();
   const cooldownMs = Math.min(useMsLeft(resetCooldown?.until ?? null), (resetCooldown?.total ?? 0) * 1000);
   const cooldownSecs = Math.ceil(cooldownMs / 1000);
   const baseConfig = VARIANT_CONFIG[variant];
@@ -455,11 +455,27 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
             Check Your Email
           </Text>
           <Text as="p" align="center" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
-            We sent a password reset link to your email. Tap it to choose a new password.
+            If an account exists for{' '}
+            <span className="break-all font-semibold text-[var(--text)]">{resetSentTo || 'that email'}</span>,
+            a reset link is on its way. Tap it to choose a new password.
           </Text>
-          <Text as="p" align="center" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
+          <Text as="p" align="center" size="md" color="muted" className="mb-4 text-[15px] leading-relaxed">
             The link works once and expires in 1 hour.
           </Text>
+          <div className="mb-6 rounded-xl bg-[var(--surface)] px-3.5 py-3 text-left">
+            <Text size="sm" weight="semibold" className="mb-0.5 block">No email after a few minutes?</Text>
+            <Text size="sm" color="muted">
+              Check your spam folder, and that this is the email you signed up with.{' '}
+              <button
+                type="button"
+                onClick={() => { clearError(); setAuthMode('forgot'); }}
+                className="cursor-pointer font-semibold hover:underline"
+                style={{ color: v.accentColor }}
+              >
+                Try a different email
+              </button>
+            </Text>
+          </div>
           <button
             onClick={() => { clearError(); setAuthMode('login'); }}
             className="w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-3 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
@@ -570,15 +586,29 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
             </div>
           )}
 
-          <form onSubmit={(e) => { e.preventDefault(); if (cooldownSecs === 0) resetPassword(email); }}>
+          <form noValidate onSubmit={(e) => { e.preventDefault(); if (cooldownSecs === 0) resetPassword(email); }}>
             <div className="mb-5">
               <Text as="label" htmlFor="forgot-email" size="sm" weight="medium" color="muted" className="mb-1 block">Email</Text>
               <input
                 id="forgot-email"
-                type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                className={`w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--text)] outline-none placeholder:text-[var(--dim)] ${v.focusColor} transition-all`}
+                type="email" value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (resetEmailError) useAuthStore.setState({ resetEmailError: '' });
+                }}
+                aria-invalid={!!resetEmailError}
+                aria-describedby={resetEmailError ? 'forgot-email-error' : undefined}
+                className={`w-full rounded-xl border bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--text)] outline-none placeholder:text-[var(--dim)] transition-all ${
+                  resetEmailError ? 'border-[var(--red)] ring-[3px] ring-[var(--red)]/15' : `border-[var(--border)] ${v.focusColor}`
+                }`}
                 placeholder="you@example.com" autoComplete="email" autoFocus
               />
+              {resetEmailError && (
+                <div id="forgot-email-error" role="alert" className="mt-1.5 flex items-start gap-1.5">
+                  <CircleAlert size={16} className="mt-px shrink-0 text-[var(--red)]" aria-hidden />
+                  <Text size="sm" color="danger">{resetEmailError}</Text>
+                </div>
+              )}
             </div>
 
             {cooldownSecs > 0 && resetCooldown ? (

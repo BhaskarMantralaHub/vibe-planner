@@ -3,6 +3,11 @@ const AUTH_WINDOW_MS = 60_000;
 
 const attempts: number[] = [];
 
+/** Has a name, an @, and a domain with a dot (catches "name@icloud" and "name.icloud.com"). */
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(email.trim());
+}
+
 /** Seconds left on Supabase's per-user email cooldown, e.g. "you can only request this after 7 seconds". */
 export function parseCooldownSeconds(msg: string): number | null {
   const m = msg.toLowerCase().match(/only request this after (\d+) seconds?/);

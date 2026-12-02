@@ -79,6 +79,8 @@ function resetAll() {
     authError: '',
     syncing: false,
     resetCooldown: null,
+    resetEmailError: '',
+    resetSentTo: '',
     isCloud: true,
     needsPasswordReset: false,
     userAccess: [],
@@ -462,6 +464,39 @@ describe('Signup & Access Flows (Integration)', () => {
       expect(state.authMode).toBe('reset-sent');
       expect(state.syncing).toBe(false);
       expect(mockResetPasswordForEmail).toHaveBeenCalledWith('user@example.com', expect.any(Object));
+    });
+
+    it('resetPassword remembers which email the link was asked for', async () => {
+      // A pasted email with spaces around it
+      mockResetPasswordForEmail.mockResolvedValue({ error: null });
+
+      await useAuthStore.getState().resetPassword('  user@example.com ');
+
+      // Supabase gets the clean email, and the sent screen can show it back
+      expect(mockResetPasswordForEmail).toHaveBeenCalledWith('user@example.com', expect.any(Object));
+      expect(useAuthStore.getState().resetSentTo).toBe('user@example.com');
+    });
+
+    it('resetPassword stops on an incomplete email without contacting Supabase', async () => {
+      // A typo the browser lets through: no ".com"
+      await useAuthStore.getState().resetPassword('user@icloud');
+
+      // The message goes under the email box, not in the top error box
+      const state = useAuthStore.getState();
+      expect(state.resetEmailError).toBe('That email looks incomplete. Check it ends with something like .com.');
+      expect(state.authError).toBe('');
+      expect(state.authMode).not.toBe('reset-sent');
+      expect(state.syncing).toBe(false);
+      expect(mockResetPasswordForEmail).not.toHaveBeenCalled();
+    });
+
+    it('clearError also clears the email box message', () => {
+      // Leaving the screen with a typo message showing
+      useAuthStore.setState({ resetEmailError: 'That email looks incomplete.' });
+
+      useAuthStore.getState().clearError();
+
+      expect(useAuthStore.getState().resetEmailError).toBe('');
     });
 
     it('resetPassword shows error on empty email', async () => {
