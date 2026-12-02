@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { PLAYER_ROLES, BATTING_STYLES, BOWLING_STYLES, SHIRT_SIZES } from '@/app/(tools)/cricket/lib/constants';
-import { Target, Star, Link2Off, KeyRound } from 'lucide-react';
+import { Target, Star, Link2Off, KeyRound, MailCheck } from 'lucide-react';
 import { GiCricketBat, GiBaseballGlove, GiTennisBall } from 'react-icons/gi';
 import { MdSportsCricket } from 'react-icons/md';
 
@@ -420,11 +420,42 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
     return <>{children}</>;
   }
 
-  // Message screens (check-email, reset-sent, pending-approval)
-  if (authMode === 'check-email' || authMode === 'reset-sent' || authMode === 'pending-approval') {
+  // Reset link sent — same card as the other reset screens
+  if (authMode === 'reset-sent') {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <div className="animate-slide-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-center shadow-xl">
+          <span
+            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
+            style={{ background: `color-mix(in srgb, ${v.accentColor} 10%, transparent)` }}
+            aria-hidden
+          >
+            <MailCheck size={24} style={{ color: v.accentColor }} />
+          </span>
+          <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+            Check Your Email
+          </Text>
+          <Text as="p" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
+            We sent a password reset link to your email. Tap it to choose a new password.
+          </Text>
+          <Text as="p" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
+            The link works once and expires in 1 hour.
+          </Text>
+          <button
+            onClick={() => { clearError(); setAuthMode('login'); }}
+            className="w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-3 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
+          >
+            Back to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Message screens (check-email, pending-approval)
+  if (authMode === 'check-email' || authMode === 'pending-approval') {
     const config = {
       'check-email': { icon: '✉️', title: 'Confirm Your Email', message: 'We sent you a confirmation link. Click it and you\u0027ll be signed in automatically.' },
-      'reset-sent': { icon: '🔑', title: 'Check Your Email', message: 'We sent a password reset link to your email. Click it to set a new password.' },
       'pending-approval': { icon: '⏳', title: 'Pending Approval', message: 'Your signup request has been sent to the team admin. You\u0027ll be able to log in once approved.' },
     }[authMode];
     return (
@@ -488,8 +519,19 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
       <div className="flex min-h-[60vh] items-center justify-center px-4">
         <div className="animate-slide-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 shadow-xl">
           <div className="mb-6 text-center">
-            <Text as="h2" size="xl" weight="semibold" className="mb-1 text-[22px]">Reset Password</Text>
-            <Text as="p" size="md" color="muted">Enter your email and we&apos;ll send a reset link</Text>
+            <span
+              className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
+              style={{ background: `color-mix(in srgb, ${v.accentColor} 10%, transparent)` }}
+              aria-hidden
+            >
+              <KeyRound size={24} style={{ color: v.accentColor }} />
+            </span>
+            <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+              Reset Password
+            </Text>
+            <Text as="p" size="md" color="muted" className="text-[15px] leading-relaxed">
+              Enter the email you signed up with and we&apos;ll send you a link to choose a new password.
+            </Text>
           </div>
 
           {authError && (
@@ -498,35 +540,33 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
             </div>
           )}
 
-          <div className="mb-5">
-            <Text as="label" size="sm" weight="medium" color="muted" className="mb-1 block">Email</Text>
-            <input
-              type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              className={`w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--text)] outline-none placeholder:text-[var(--dim)] ${v.focusColor} transition-all`}
-              placeholder="you@example.com" autoComplete="email"
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); resetPassword(email); } }}
-            />
-          </div>
+          <form onSubmit={(e) => { e.preventDefault(); resetPassword(email); }}>
+            <div className="mb-5">
+              <Text as="label" htmlFor="forgot-email" size="sm" weight="medium" color="muted" className="mb-1 block">Email</Text>
+              <input
+                id="forgot-email"
+                type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                className={`w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--text)] outline-none placeholder:text-[var(--dim)] ${v.focusColor} transition-all`}
+                placeholder="you@example.com" autoComplete="email" autoFocus
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={syncing}
+              className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60`}
+            >
+              {syncing && <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />}
+              Send Reset Link
+            </button>
+          </form>
 
           <button
-            onClick={() => resetPassword(email)}
-            disabled={syncing}
-            className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[16px] font-semibold text-white shadow-lg transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60`}
+            onClick={() => { setAuthMode('login'); clearError(); setEmail(''); }}
+            className="mt-2 w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-3 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
           >
-            {syncing && <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />}
-            Send Reset Link
+            Back to Login
           </button>
-
-          <Text as="p" size="sm" color="muted" align="center" className="mt-4">
-            Remember your password?{' '}
-            <button
-              onClick={() => { setAuthMode('login'); clearError(); setEmail(''); }}
-              className="cursor-pointer font-medium hover:underline"
-              style={{ color: v.accentColor }}
-            >
-              Log in
-            </button>
-          </Text>
         </div>
       </div>
     );
