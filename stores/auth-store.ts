@@ -3,7 +3,7 @@ import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import {
   sanitizeAuthError,
   parseCooldownSeconds,
-  isValidEmail,
+  emailProblem,
   validatePassword,
   isRateLimited,
 } from '@/lib/auth';
@@ -500,8 +500,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ authError: 'Please enter your email.', syncing: false });
       return;
     }
-    if (!isValidEmail(email)) {
-      set({ resetEmailError: 'That email looks incomplete. Check it ends with something like .com.', syncing: false });
+    const problem = emailProblem(email);
+    if (problem) {
+      set({ resetEmailError: problem, syncing: false });
       return;
     }
 

@@ -3,9 +3,22 @@ const AUTH_WINDOW_MS = 60_000;
 
 const attempts: number[] = [];
 
-/** Has a name, an @, and a domain with a dot (catches "name@icloud" and "name.icloud.com"). */
+/** What is wrong with an email, in words the person can act on, or null when it looks fine. */
+export function emailProblem(email: string): string | null {
+  const e = email.trim();
+  if (/\s/.test(e)) return 'Emails can’t have spaces. Please remove them.';
+  const at = e.indexOf('@');
+  if (at === -1) return 'This email is missing an @, like name@example.com.';
+  if (e.indexOf('@', at + 1) !== -1) return 'This email has more than one @.';
+  if (at === 0) return 'Add your name before the @, like name@example.com.';
+  if (!/^[^@.]+(\.[^@.]+)*\.[^@.]{2,}$/.test(e.slice(at + 1))) {
+    return 'Check the part after the @. It should look like example.com.';
+  }
+  return null;
+}
+
 export function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(email.trim());
+  return emailProblem(email) === null;
 }
 
 /** Seconds left on Supabase's per-user email cooldown, e.g. "you can only request this after 7 seconds". */

@@ -483,7 +483,7 @@ describe('Signup & Access Flows (Integration)', () => {
 
       // The message goes under the email box, not in the top error box
       const state = useAuthStore.getState();
-      expect(state.resetEmailError).toBe('That email looks incomplete. Check it ends with something like .com.');
+      expect(state.resetEmailError).toBe('Check the part after the @. It should look like example.com.');
       expect(state.authError).toBe('');
       expect(state.authMode).not.toBe('reset-sent');
       expect(state.syncing).toBe(false);

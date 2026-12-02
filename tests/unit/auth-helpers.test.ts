@@ -3,6 +3,7 @@ import {
   sanitizeAuthError,
   parseCooldownSeconds,
   isValidEmail,
+  emailProblem,
   validatePassword,
   isRateLimited,
   getAllowedEmails,
@@ -27,6 +28,32 @@ describe('isValidEmail', () => {
     // Missing the @, or extra spaces inside
     expect(isValidEmail('player.icloud.com')).toBe(false);
     expect(isValidEmail('play er@icloud.com')).toBe(false);
+  });
+});
+
+describe('emailProblem', () => {
+  it('says the @ is missing, not that the ending is wrong', () => {
+    // "hello.com" already ends in .com; the real mistake is the missing @
+    expect(emailProblem('hello.com')).toBe('This email is missing an @, like name@example.com.');
+  });
+
+  it('points at the part after the @ when the ending is broken', () => {
+    // Each of these has an @ but no proper ending
+    const msg = 'Check the part after the @. It should look like example.com.';
+    expect(emailProblem('player@icloud')).toBe(msg);
+    expect(emailProblem('player@icloud.')).toBe(msg);
+    expect(emailProblem('player@.com')).toBe(msg);
+  });
+
+  it('names the other mistakes plainly', () => {
+    // Nothing before the @, two @s, and a space inside
+    expect(emailProblem('@icloud.com')).toBe('Add your name before the @, like name@example.com.');
+    expect(emailProblem('a@b@icloud.com')).toBe('This email has more than one @.');
+    expect(emailProblem('play er@icloud.com')).toBe('Emails can’t have spaces. Please remove them.');
+  });
+
+  it('returns null for a good email', () => {
+    expect(emailProblem(' player@example.com ')).toBeNull();
   });
 });
 
