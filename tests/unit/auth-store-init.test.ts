@@ -706,8 +706,10 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       expect(parsed.ts).toBeTypeOf('number');
     });
 
-    it('second click with existing session sets needsPasswordReset=true', async () => {
+    it('second click with an unfinished reset in this tab reopens the form', async () => {
       const mockUser = { id: TOOLKIT_USER.id, email: TOOLKIT_USER.email };
+      // First click verified the link but the new password was never saved
+      sessionStorage.setItem(RESET_KEY, JSON.stringify({ ts: Date.now() }));
       mockLocation('?token_hash=consumed&type=recovery');
       mockVerifyOtp.mockResolvedValue({ error: { message: 'Token expired' } });
       // Existing session from first click
@@ -720,6 +722,59 @@ describe('Auth Store — init() and checkProfileAndSetUser', () => {
       useAuthStore.getState().init();
       await vi.advanceTimersByTimeAsync(10);
 
+      expect(useAuthStore.getState().needsPasswordReset).toBe(true);
+    });
+
+    it('reusing the link after a finished reset shows the expired screen, not the form', async () => {
+      const mockUser = { id: TOOLKIT_USER.id, email: TOOLKIT_USER.email };
+      // Reset finished: still signed in, but the reset flag is gone
+      mockLocation('?token_hash=consumed&type=recovery');
+      mockVerifyOtp.mockResolvedValue({ error: { message: 'Token expired' } });
+      mockGetSession.mockResolvedValue({ data: { session: { user: mockUser, access_token: 'tok' } } });
+      mockQuery.single.mockResolvedValue({
+        data: { disabled: false, access: ['toolkit'], approved: true },
+        error: null,
+      });
+
+      useAuthStore.getState().init();
+      await vi.advanceTimersByTimeAsync(10);
+
+      // The used link must not reopen the password form
+      const state = useAuthStore.getState();
+      expect(state.needsPasswordReset).toBe(false);
+      expect(state.authMode).toBe('reset-expired');
+    });
+
+    it('reusing a PKCE reset code after a finished reset shows the expired screen', async () => {
+      const mockUser = { id: TOOLKIT_USER.id, email: TOOLKIT_USER.email };
+      // Older ?code= links follow the same rule
+      mockLocation('?code=used-code');
+      mockExchangeCodeForSession.mockResolvedValue({ error: { message: 'invalid flow state' } });
+      mockGetSession.mockResolvedValue({ data: { session: { user: mockUser, access_token: 'tok' } } });
+      mockQuery.single.mockResolvedValue({
+        data: { disabled: false, access: ['toolkit'], approved: true },
+        error: null,
+      });
+
+      useAuthStore.getState().init();
+      await vi.advanceTimersByTimeAsync(10);
+
+      const state = useAuthStore.getState();
+      expect(state.needsPasswordReset).toBe(false);
+      expect(state.authMode).toBe('reset-expired');
+    });
+
+    it('saving the new password clears the stored reset flag right away', async () => {
+      // Reset in progress in this tab
+      sessionStorage.setItem(RESET_KEY, JSON.stringify({ ts: Date.now() }));
+      useAuthStore.setState({ needsPasswordReset: true });
+      mockSupabase.auth.updateUser.mockResolvedValue({ error: null });
+
+      const ok = await useAuthStore.getState().updatePassword('NewPassw0rd!');
+
+      // Flag is gone so the old link can't reopen the form; the form still shows success
+      expect(ok).toBe(true);
+      expect(sessionStorage.getItem(RESET_KEY)).toBeNull();
       expect(useAuthStore.getState().needsPasswordReset).toBe(true);
     });
 

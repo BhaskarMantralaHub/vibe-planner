@@ -339,6 +339,58 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
     return <>{children}</>;
   }
 
+  // The reset link was already used or expired. Its own screen, not a banner
+  // over the login form, so the person sees the link is the problem. Shown
+  // before the signed-in checks: a finished reset leaves them signed in, and
+  // reopening the old link must still say it no longer works.
+  if (authMode === 'reset-expired') {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <div className="animate-slide-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-center shadow-xl">
+          <span
+            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
+            style={{ background: `color-mix(in srgb, ${v.accentColor} 10%, transparent)` }}
+            aria-hidden
+          >
+            <KeyRound size={24} style={{ color: v.accentColor }} />
+          </span>
+          <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
+            Reset Link Expired
+          </Text>
+          <Text as="p" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
+            This password reset link has already been used or has expired.
+          </Text>
+          <Text as="p" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
+            {user ? "You're signed in, so there's nothing else to do." : "Ask for a new one and we'll email it to you."}
+          </Text>
+          {user ? (
+            <button
+              onClick={() => { clearError(); setAuthMode('login'); }}
+              className={`w-full cursor-pointer rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98]`}
+            >
+              Continue
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={() => { clearError(); setAuthMode('forgot'); }}
+                className={`w-full cursor-pointer rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98]`}
+              >
+                Send a New Link
+              </button>
+              <button
+                onClick={() => { clearError(); setAuthMode('login'); }}
+                className="mt-2 w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-3 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
+              >
+                Back to Login
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // User is logged in but doesn't have the required access for this variant.
   // IMPORTANT: gate on profileLoaded — the explicit "we have fetched the
   // profile" signal — NOT on userAccess.length. "Not loaded" must never read
@@ -424,45 +476,6 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
             style={{ background: 'var(--cricket)', color: 'var(--cricket-on)' }}
           >
             Go to Cricket
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // The reset link was already used or expired. Its own screen, not a banner
-  // over the login form, so the person sees the link is the problem.
-  if (authMode === 'reset-expired') {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <div className="animate-slide-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-center shadow-xl">
-          <span
-            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
-            style={{ background: `color-mix(in srgb, ${v.accentColor} 10%, transparent)` }}
-            aria-hidden
-          >
-            <KeyRound size={24} style={{ color: v.accentColor }} />
-          </span>
-          <Text as="h2" size="xl" weight="semibold" tracking="tight" className="mb-2">
-            Reset Link Expired
-          </Text>
-          <Text as="p" size="md" color="muted" className="mb-3 text-[15px] leading-relaxed">
-            This password reset link has already been used or has expired.
-          </Text>
-          <Text as="p" size="md" color="muted" className="mb-6 text-[15px] leading-relaxed">
-            Ask for a new one and we&apos;ll email it to you.
-          </Text>
-          <button
-            onClick={() => { clearError(); setAuthMode('forgot'); }}
-            className={`w-full cursor-pointer rounded-xl bg-gradient-to-r ${v.buttonGradient} px-4 py-3 text-[15px] font-semibold text-white transition-transform active:scale-[0.98]`}
-          >
-            Send a New Link
-          </button>
-          <button
-            onClick={() => { clearError(); setAuthMode('login'); }}
-            className="mt-2 w-full cursor-pointer rounded-xl bg-[var(--surface)] px-4 py-3 text-[15px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--border)]"
-          >
-            Back to Login
           </button>
         </div>
       </div>

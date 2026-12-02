@@ -240,10 +240,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!error) {
         set(setNeedsReset(true));
       } else {
-        // Token already consumed but session may still exist from first click
+        // A used link may only reopen the form while this tab's reset is still
+        // unfinished. A session alone is not enough: a finished reset leaves the
+        // person signed in, so the old link would keep reopening the form.
         const { data: { session } } = await supabase.auth.getSession();
-        if (session) {
-          // User clicked the link before, got a session, but never reset — show reset form
+        if (session && readResetFlag()) {
           set(setNeedsReset(true));
         } else {
           console.warn('[auth] password reset verification failed:', error.message);
@@ -294,7 +295,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return false;
     }
 
-    // Keep needsPasswordReset true — ResetPasswordForm will clear it after showing success
+    // Keep needsPasswordReset true so the form can show success, but drop the
+    // stored flag now so the used link can't reopen the form.
+    sessionStorage.removeItem(RESET_FLAG_KEY);
     set({ authError: '' });
     return true;
   },
