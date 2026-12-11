@@ -373,9 +373,9 @@ export default function ChancesView() {
                         style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
                       />
                     </span>
-                    {/* Fairness bar: one solid brand fill, same blue as
-                        the FeeTracker progress bar (var(--cricket)) — the
-                        numbers speak, the bar is not a status colour. */}
+                    {/* Fairness bar: brand blue like the FeeTracker
+                        progress bar (var(--cricket)), orange below 80%
+                        so low-opportunity players stand out at a glance. */}
                     <span
                       className="ml-9 mt-2.5 block h-1.5 overflow-hidden rounded-full"
                       style={{ background: 'var(--fill)' }}
@@ -389,7 +389,9 @@ export default function ChancesView() {
                         className="block h-full rounded-full"
                         style={{
                           width: `${r.pct ?? 0}%`,
-                          background: 'var(--cricket)',
+                          background: r.pct !== null && r.pct < 80
+                            ? 'var(--orange)'
+                            : 'var(--cricket)',
                         }}
                       />
                     </span>
