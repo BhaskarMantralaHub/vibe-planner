@@ -292,7 +292,7 @@ export default function ChancesView() {
                     type="button"
                     aria-expanded={expanded}
                     aria-controls={`chances-lines-${r.playerId}`}
-                    aria-label={`${r.name}, played ${r.pct}% of matches they were available for${r.stoodOut === null ? '' : `, stood out ${r.stoodOut} ${r.stoodOut === 1 ? 'time' : 'times'}`}. Tap for match by match.`}
+                    aria-label={`${r.name}, available ${r.available} of ${matchCount}, played ${r.played}, ${r.stoodOut === null ? 'stood out not tracked yet' : `stood out ${r.stoodOut} ${r.stoodOut === 1 ? 'time' : 'times'}`}, ${r.pct}% played. Tap for match by match.`}
                     onClick={() => setExpandedId(expanded ? null : r.playerId)}
                     className="block min-h-11 w-full cursor-pointer rounded-[20px] px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cricket)]"
                   >
@@ -327,14 +327,18 @@ export default function ChancesView() {
                             </span>
                           )}
                         </span>
-                        {/* Short form, no repeated % (it is the big number
-                            on the right): "Played 1/5 · stood out 4×" fits
-                            the ~180px a 360px phone leaves here, so the
-                            stood-out count — the point of the page — is
-                            never the part that truncates away. */}
-                        <span className="block truncate text-[13px] leading-snug text-[var(--muted)] tabular-nums">
-                          Played {r.played}/{r.available} · stood out{' '}
-                          {r.stoodOut === null ? '—' : `${r.stoodOut}×`}
+                        {/* "Available 3 of 5 · Played 2 · Stood out 1" —
+                            full labels, 0 shown too. At 13px that string
+                            is ~270px, wider than the ~180px a 360px phone
+                            leaves in this column, so it wraps to a second
+                            line instead of truncating: the stood-out
+                            count — the point of the page — must never be
+                            the part that gets cut. "—" when the season
+                            has no poll tracking yet. */}
+                        <span className="block text-[13px] leading-snug text-[var(--muted)] tabular-nums">
+                          Available {r.available} of {matchCount} · Played{' '}
+                          {r.played} · Stood out{' '}
+                          {r.stoodOut === null ? '—' : r.stoodOut}
                         </span>
                       </span>
                       <span className="flex-shrink-0 text-right">
