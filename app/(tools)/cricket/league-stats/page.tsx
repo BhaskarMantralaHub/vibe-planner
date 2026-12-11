@@ -24,7 +24,12 @@ function LeagueStatsContent() {
         options={MATCH_TABS}
         active="stats"
         onChange={(key) => {
-          if (key !== 'stats') router.push(`/cricket/schedule?tab=${key}`);
+          if (key === 'stats') return;
+          if (key === 'chances') {
+            router.push('/cricket/chances');
+            return;
+          }
+          router.push(`/cricket/schedule?tab=${key}`);
         }}
       />
       <LeagueStatsView />

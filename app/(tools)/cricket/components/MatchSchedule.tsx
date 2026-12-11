@@ -940,6 +940,11 @@ export default function MatchSchedule() {
   // #hash is still read for older links (League Stats tiles → #completed).
   const urlTab = useSearchParams().get('tab');
   const linkedTab = urlTab === 'upcoming' || urlTab === 'completed' ? urlTab : null;
+  // ?tab=chances is the Chances deep link; like Stats it lives on its own
+  // route, so hand off rather than rendering a fourth in-page tab.
+  useEffect(() => {
+    if (urlTab === 'chances') router.replace('/cricket/chances');
+  }, [urlTab, router]);
   const [activeTab, _setActiveTab] = useState<ScheduleTab>(() => {
     if (linkedTab) return linkedTab;
     if (typeof window !== 'undefined') {
@@ -1338,6 +1343,10 @@ export default function MatchSchedule() {
       onChange={(key) => {
         if (key === 'stats') {
           router.push('/cricket/league-stats');
+          return;
+        }
+        if (key === 'chances') {
+          router.push('/cricket/chances');
           return;
         }
         setActiveTab(key as ScheduleTab);
