@@ -15,7 +15,7 @@ const roster = [
 ];
 
 const bat = (over: Partial<ChanceBattingRow> = {}): ChanceBattingRow => ({
-  match_row_id: 'm1', player_id: 'p1', runs: 12, balls: 10, not_out: false, did_not_bat: false, ...over,
+  match_row_id: 'm1', player_id: 'p1', runs: 12, balls: 10, not_out: false, did_not_bat: false, batting_position: 4, ...over,
 });
 const bowl = (over: Partial<ChanceBowlingRow> = {}): ChanceBowlingRow => ({
   match_row_id: 'm1', player_id: 'p2', overs: 3.4, runs: 20, wickets: 1, ...over,
@@ -103,7 +103,7 @@ describe('buildPlayerMatchLines', () => {
       [{ player_id: 'p1', status: 'available', picked: false, schedule_match_id: 's1' }],
     );
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatchObject({ status: 'played', summary: '2 off 6 · 2 ov, 1 wkt' });
+    expect(lines[0]).toMatchObject({ status: 'played', summary: 'Batted at No. 4 · Bowled 2 overs' });
     expect(lines[1]).toMatchObject({ status: 'stood-out', opponent: 'Centurions', summary: null });
   });
 
@@ -117,6 +117,28 @@ describe('buildPlayerMatchLines', () => {
       [],
     );
     expect(lines[0]!.status).toBe('did-not-bat');
+    expect(lines[0]!.summary).toBe('Did not bat · Did not bowl');
+  });
+
+  it('summary shows batting position and overs, never runs or wickets', () => {
+    const match = [{ id: 'm1', date: '2026-10-11', opponent: 'Jolly-lo-Gymkhana' }];
+    const summary = (batting: ChanceBattingRow[], bowling: ChanceBowlingRow[]) =>
+      buildPlayerMatchLines('p1', match, batting, bowling, [], [])[0]!.summary;
+
+    // Batted, did not bowl.
+    expect(summary([bat({ batting_position: 4 })], [])).toBe('Batted at No. 4 · Did not bowl');
+    // Did not bat, bowled.
+    expect(summary(
+      [bat({ did_not_bat: true, runs: 0, balls: 0, batting_position: null })],
+      [bowl({ player_id: 'p1', overs: 4 })],
+    )).toBe('Did not bat · Bowled 4 overs');
+    // Singular over, and fractional overs as on the scorecard.
+    expect(summary([bat({ batting_position: 7 })], [bowl({ player_id: 'p1', overs: 1 })]))
+      .toBe('Batted at No. 7 · Bowled 1 over');
+    expect(summary([bat({ batting_position: 7 })], [bowl({ player_id: 'p1', overs: 2.3 })]))
+      .toBe('Batted at No. 7 · Bowled 2.3 overs');
+    // Position missing on a batted innings: no invented number.
+    expect(summary([bat({ batting_position: null })], [])).toBe('Batted · Did not bowl');
   });
 });
 

@@ -32,6 +32,8 @@ export interface ChanceBattingRow {
   balls: number;
   not_out: boolean;
   did_not_bat: boolean;
+  /** 1–11 on the scorecard; null on did-not-bat rows (and rare gaps). */
+  batting_position: number | null;
 }
 
 export interface ChanceBowlingRow {
@@ -214,15 +216,20 @@ export interface PlayerMatchLine {
   date: string | null;
   opponent: string;
   status: 'played' | 'did-not-bat' | 'stood-out';
-  /** e.g. "32 off 20 · 2 ov, 1 wkt"; null for stood-out lines. */
+  /**
+   * Opportunity, not performance — where they batted and whether they
+   * bowled: "Batted at No. 4 · Did not bowl", "Did not bat · Bowled 4
+   * overs". Null for stood-out lines.
+   */
   summary: string | null;
 }
 
-/** Decimal overs back to scorecard form: 17 balls → "2.5 ov". */
-function oversLabel(balls: number): string {
+/** "Bowled 1 over" / "Bowled 2 overs" / "Bowled 2.3 overs" from balls. */
+function bowledLabel(balls: number): string {
   const whole = Math.floor(balls / 6);
   const rem = balls % 6;
-  return rem === 0 ? `${whole} ov` : `${whole}.${rem} ov`;
+  const overs = rem === 0 ? `${whole}` : `${whole}.${rem}`;
+  return `Bowled ${overs} ${balls === 6 ? 'over' : 'overs'}`;
 }
 
 /**
@@ -257,22 +264,17 @@ export function buildPlayerMatchLines(
     if (!match) continue;
     const bat = batting.find((r) => r.player_id === playerId && r.match_row_id === matchId);
     const bowl = bowling.find((r) => r.player_id === playerId && r.match_row_id === matchId);
-    const parts: string[] = [];
-    if (bat && !bat.did_not_bat) {
-      parts.push(`${bat.runs}${bat.not_out ? '*' : ''} off ${bat.balls}`);
-    }
-    if (bowl) {
-      const balls = ballsFromOvers(bowl.overs ?? 0);
-      parts.push(
-        `${oversLabel(balls)}${bowl.wickets ? `, ${bowl.wickets} ${bowl.wickets === 1 ? 'wkt' : 'wkts'}` : ''}`,
-      );
-    }
+    const battingPart = bat && !bat.did_not_bat
+      ? (bat.batting_position ? `Batted at No. ${bat.batting_position}` : 'Batted')
+      : 'Did not bat';
+    const ballsBowled = bowl ? ballsFromOvers(bowl.overs ?? 0) : 0;
+    const bowlingPart = ballsBowled > 0 ? bowledLabel(ballsBowled) : 'Did not bowl';
     lines.push({
       key: `played-${matchId}`,
       date: match.date,
       opponent: match.opponent,
       status: bat?.did_not_bat && !bowl ? 'did-not-bat' : 'played',
-      summary: parts.length > 0 ? parts.join(' · ') : null,
+      summary: `${battingPart} · ${bowlingPart}`,
     });
   }
 

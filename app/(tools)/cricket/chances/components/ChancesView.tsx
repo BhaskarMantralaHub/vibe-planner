@@ -111,7 +111,7 @@ export default function ChancesView() {
         .eq('team_id', currentTeamId),
       supabase
         .from('cricclubs_batting')
-        .select('match_row_id, player_id, runs, balls, not_out, did_not_bat')
+        .select('match_row_id, player_id, runs, balls, not_out, did_not_bat, batting_position')
         .eq('team_id', currentTeamId),
       supabase
         .from('cricclubs_bowling')
@@ -374,8 +374,8 @@ export default function ChancesView() {
                     </span>
                   </button>
                   {/* ml-4, not aligned under the name: the old 52px indent
-                      plus a flex-shrink-0 summary ("7 off 12 · 4 ov,
-                      2 wkts", ~135px) left the opponent ~49px at 360px —
+                      plus a flex-shrink-0 summary left the opponent
+                      ~49px at 360px —
                       "vs Centu…". The summary now stacks under the
                       opponent, so the opponent (the identifying info) gets
                       the full remaining width: ~228px at 360px, enough for
@@ -413,9 +413,7 @@ export default function ChancesView() {
                                   "stood out". */}
                               {line.status === 'stood-out'
                                 ? 'Stood out'
-                                : line.status === 'did-not-bat'
-                                  ? 'Did not bat'
-                                  : (line.summary ?? 'Played')}
+                                : (line.summary ?? 'Played')}
                             </span>
                           </span>
                         </li>
