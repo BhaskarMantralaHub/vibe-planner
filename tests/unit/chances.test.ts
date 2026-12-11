@@ -84,6 +84,60 @@ describe('computeChances', () => {
   });
 });
 
+describe('season roster inclusion', () => {
+  // Fall 2026 shape: 17 played/stood out, Inique + Mayank on the season
+  // roster yet to play, Vivek active but NOT on the Fall roster.
+  const fallRoster = [
+    { id: 'p1', name: 'Vikram' },
+    { id: 'p2', name: 'Manigopal' },
+    { id: 'p3', name: 'Inique Findley' },
+    { id: 'p4', name: 'Mayank Pathodiya' },
+    { id: 'p5', name: 'Vivek Polurouthu' },
+  ];
+  const fallSeasonIds = new Set(['p1', 'p2', 'p3', 'p4']); // no Vivek
+
+  it('roster-only players appear at the bottom, alphabetical, pct null', () => {
+    const rows = computeChances(
+      fallRoster,
+      [bat(), bat({ player_id: 'p2' })],
+      [],
+      [avail(), avail()], // p1 stood out twice
+      fallSeasonIds,
+    );
+    expect(rows.map((r) => r.name)).toEqual([
+      'Vikram', 'Manigopal', 'Inique Findley', 'Mayank Pathodiya',
+    ]);
+    expect(rows[2]).toMatchObject({
+      played: 0, available: 0, pct: null, stoodOut: 0,
+    });
+    expect(rows[3]).toMatchObject({ played: 0, available: 0, pct: null });
+  });
+
+  it('non-roster active player with no appearances is excluded in season view', () => {
+    const rows = computeChances(fallRoster, [bat()], [], [], fallSeasonIds);
+    expect(rows.some((r) => r.name === 'Vivek Polurouthu')).toBe(false);
+  });
+
+  it('guest who played but is not on the season roster still appears', () => {
+    const rows = computeChances(
+      fallRoster,
+      [bat({ player_id: 'p5' })], // Vivek guested and played
+      [],
+      [],
+      fallSeasonIds,
+    );
+    const vivek = rows.find((r) => r.name === 'Vivek Polurouthu');
+    expect(vivek).toMatchObject({ played: 1, available: 1, pct: 100 });
+    // Roster-only players still rank below him.
+    expect(rows[rows.length - 1]!.pct).toBeNull();
+  });
+
+  it('career view (no season roster) keeps opportunity-story-only rule', () => {
+    const rows = computeChances(fallRoster, [bat()], [], []);
+    expect(rows.map((r) => r.name)).toEqual(['Vikram']);
+  });
+});
+
 describe('backfilled stood-out rows only', () => {
   it('available = played + stood out when picked rows were never recorded', () => {
     // Fall 2026 backfill shape: Vikram played 1, stood out 2, no picked rows.
