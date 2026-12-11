@@ -1,0 +1,294 @@
+/**
+ * Opportunity ("Chances") computation — who got a chance to play, bat and bowl.
+ *
+ * Pure functions over rows the page already fetched, in the same spirit as
+ * league-stats' seasonAggregates: season scoping happens BEFORE this module
+ * (rows arrive already filtered to the selected season), so nothing here
+ * knows what a season is.
+ *
+ * ── The fairness measure ──────────────────────────────────────────────────
+ * played ÷ available, as a percentage. "Available" comes from the weekly
+ * poll (cricket_availability): a player who voted available but was not
+ * picked "stood out". Missing a match because you were unavailable neither
+ * punishes nor rewards you — absence neutrality is what makes the number
+ * feel fair rather than arbitrary.
+ *
+ * Poll tracking starts 2026-12-13 (Fall 2026 was backfilled). Tracking is
+ * a per-season fact: if the season has ANY availability rows, every player
+ * gets a real stood-out count (0 included) — showing "—" for one player
+ * and a count for the next reads as missing data, not fairness. Only a
+ * season with no poll rows at all renders stoodOut = null ("—").
+ *
+ * available = played + stoodOut, full stop. A player who was picked but
+ * then absent (Akash/Kittu, Oct 17) is NOT penalized: their poll row says
+ * available+picked, but they neither played nor stood out, so the match
+ * enters neither side of the ratio.
+ */
+
+export interface ChanceBattingRow {
+  match_row_id: string;
+  player_id: string | null;
+  runs: number;
+  balls: number;
+  not_out: boolean;
+  did_not_bat: boolean;
+}
+
+export interface ChanceBowlingRow {
+  match_row_id: string;
+  player_id: string | null;
+  /** Decimal overs as on the scorecard: 3.4 = three overs, four balls. */
+  overs: number;
+  runs: number;
+  wickets: number;
+}
+
+export interface AvailabilityRow {
+  player_id: string;
+  status: 'available' | 'tentative' | 'unavailable';
+  picked: boolean;
+}
+
+export interface PlayerChance {
+  playerId: string;
+  name: string;
+  /** Distinct matches appeared in (batting or bowling rows). */
+  played: number;
+  /** Denominator of the fairness ratio — see module doc. */
+  available: number;
+  /** played ÷ available as a whole percentage, 0–100. */
+  pct: number;
+  /** Available in the poll but not picked. Null = season has no poll rows. */
+  stoodOut: number | null;
+  /** Top-3 most due AND actually owed (below 100% or stood out). */
+  due: boolean;
+  innings: number;
+  didNotBat: number;
+  ballsFaced: number;
+  /** Balls bowled (overs converted) — display formatting is the UI's job. */
+  ballsBowled: number;
+}
+
+/** Balls from a decimal overs figure; same rule as seasonAggregates. */
+function ballsFromOvers(overs: number): number {
+  const whole = Math.floor(overs);
+  const frac = Math.round((overs - whole) * 10);
+  return whole * 6 + Math.min(frac, 5);
+}
+
+/**
+ * Ranked most-due first: lowest played÷available %, then more stood-out,
+ * then fewer balls faced (the player who also barely batted is due more).
+ *
+ * Only roster players with an opportunity story are listed: played at
+ * least once, or stood out at least once. Someone whose only poll rows say
+ * "unavailable" (or picked-then-absent) never appears — listing them at
+ * 100% would rank them above players who actually stood out. Rows with a
+ * null player_id (unmatched scorecard names) are ignored, same as every
+ * other stats view.
+ */
+export function computeChances(
+  roster: { id: string; name: string }[],
+  batting: ChanceBattingRow[],
+  bowling: ChanceBowlingRow[],
+  availability: AvailabilityRow[],
+): PlayerChance[] {
+  const byPlayer = new Map<string, {
+    playedMatches: Set<string>;
+    inningsMatches: Set<string>;
+    didNotBat: number;
+    ballsFaced: number;
+    ballsBowled: number;
+    stoodOut: number;
+  }>();
+  const entry = (id: string) => {
+    let e = byPlayer.get(id);
+    if (!e) {
+      e = {
+        playedMatches: new Set(),
+        inningsMatches: new Set(),
+        didNotBat: 0,
+        ballsFaced: 0,
+        ballsBowled: 0,
+        stoodOut: 0,
+      };
+      byPlayer.set(id, e);
+    }
+    return e;
+  };
+
+  for (const r of batting) {
+    if (!r.player_id) continue;
+    const e = entry(r.player_id);
+    e.playedMatches.add(r.match_row_id);
+    if (r.did_not_bat) {
+      e.didNotBat += 1;
+    } else {
+      e.inningsMatches.add(r.match_row_id);
+      e.ballsFaced += r.balls ?? 0;
+    }
+  }
+  for (const r of bowling) {
+    if (!r.player_id) continue;
+    const e = entry(r.player_id);
+    e.playedMatches.add(r.match_row_id);
+    e.ballsBowled += ballsFromOvers(r.overs ?? 0);
+  }
+  for (const r of availability) {
+    if (r.status === 'available' && !r.picked) entry(r.player_id).stoodOut += 1;
+  }
+  // Tracking is a season-level fact (see module doc).
+  const trackingStarted = availability.length > 0;
+
+  const out: PlayerChance[] = [];
+  for (const p of roster) {
+    const e = byPlayer.get(p.id);
+    if (!e) continue;
+    const played = e.playedMatches.size;
+    if (played === 0 && e.stoodOut === 0) continue;
+    const available = played + e.stoodOut;
+    out.push({
+      playerId: p.id,
+      name: p.name,
+      played,
+      available,
+      pct: available > 0 ? Math.round((played / available) * 100) : 100,
+      stoodOut: trackingStarted ? e.stoodOut : null,
+      due: false, // set after sorting, below
+      innings: e.inningsMatches.size,
+      didNotBat: e.didNotBat,
+      ballsFaced: e.ballsFaced,
+      ballsBowled: e.ballsBowled,
+    });
+  }
+
+  out.sort((a, b) =>
+    a.pct - b.pct
+    || (b.stoodOut ?? 0) - (a.stoodOut ?? 0)
+    || a.ballsFaced - b.ballsFaced
+    || a.name.localeCompare(b.name),
+  );
+  // "Due a chance" is the top 3 of the ranking, but only when they are
+  // actually owed one. Before poll tracking (everyone at 100%) or in a
+  // season where rotation was even, tagging three players anyway would
+  // invent a grievance the numbers do not support.
+  out.forEach((r, i) => {
+    r.due = i < 3 && (r.pct < 100 || (r.stoodOut ?? 0) > 0);
+  });
+  return out;
+}
+
+/**
+ * Matches that actually happened, for the summary line. A no-result /
+ * cancelled fixture (Dec 5 vs Asuras, "No Result", no winner) sits in
+ * cricclubs_matches like any other row, but nobody got a chance in it, so
+ * it must not inflate the count. A tied match DID happen: it has a result
+ * text that is not a no-result, so it counts.
+ */
+export function countPlayedMatches(
+  matches: { winner_team: string | null; result_text: string | null }[],
+): number {
+  return matches.filter((m) => {
+    if (m.winner_team) return true;
+    const text = (m.result_text ?? '').trim().toLowerCase();
+    return text !== '' && !/no result|cancel|abandon|walkover|forfeit/.test(text);
+  }).length;
+}
+
+/* ── Per-match detail (the expanded row) ─────────────────────────────────── */
+
+export interface ChanceMatchInfo {
+  id: string;
+  date: string | null;
+  opponent: string;
+}
+
+export interface ChanceScheduleInfo {
+  id: string;
+  date: string | null;
+  opponent: string;
+}
+
+export interface PlayerMatchLine {
+  key: string;
+  date: string | null;
+  opponent: string;
+  status: 'played' | 'did-not-bat' | 'stood-out';
+  /** e.g. "32 off 20 · 2 ov, 1 wkt"; null for stood-out lines. */
+  summary: string | null;
+}
+
+/** Decimal overs back to scorecard form: 17 balls → "2.5 ov". */
+function oversLabel(balls: number): string {
+  const whole = Math.floor(balls / 6);
+  const rem = balls % 6;
+  return rem === 0 ? `${whole} ov` : `${whole}.${rem} ov`;
+}
+
+/**
+ * One player's matches, oldest first: every match they appeared in, plus
+ * every match they stood out (available, not picked) — the stood-out lines
+ * are the point of the page, so they are first-class rows here, marked by
+ * status for the UI to highlight.
+ *
+ * Played matches come from scorecard rows; stood-out matches from poll
+ * rows joined to the schedule for date/opponent. A stood-out poll row whose
+ * schedule match is unknown (deleted fixture) is skipped rather than shown
+ * dateless.
+ */
+export function buildPlayerMatchLines(
+  playerId: string,
+  matches: ChanceMatchInfo[],
+  batting: ChanceBattingRow[],
+  bowling: ChanceBowlingRow[],
+  schedule: ChanceScheduleInfo[],
+  availability: (AvailabilityRow & { schedule_match_id: string })[],
+): PlayerMatchLine[] {
+  const matchById = new Map(matches.map((m) => [m.id, m]));
+  const scheduleById = new Map(schedule.map((m) => [m.id, m]));
+  const lines: PlayerMatchLine[] = [];
+
+  const playedIds = new Set<string>();
+  for (const r of batting) if (r.player_id === playerId) playedIds.add(r.match_row_id);
+  for (const r of bowling) if (r.player_id === playerId) playedIds.add(r.match_row_id);
+
+  for (const matchId of playedIds) {
+    const match = matchById.get(matchId);
+    if (!match) continue;
+    const bat = batting.find((r) => r.player_id === playerId && r.match_row_id === matchId);
+    const bowl = bowling.find((r) => r.player_id === playerId && r.match_row_id === matchId);
+    const parts: string[] = [];
+    if (bat && !bat.did_not_bat) {
+      parts.push(`${bat.runs}${bat.not_out ? '*' : ''} off ${bat.balls}`);
+    }
+    if (bowl) {
+      const balls = ballsFromOvers(bowl.overs ?? 0);
+      parts.push(
+        `${oversLabel(balls)}${bowl.wickets ? `, ${bowl.wickets} ${bowl.wickets === 1 ? 'wkt' : 'wkts'}` : ''}`,
+      );
+    }
+    lines.push({
+      key: `played-${matchId}`,
+      date: match.date,
+      opponent: match.opponent,
+      status: bat?.did_not_bat && !bowl ? 'did-not-bat' : 'played',
+      summary: parts.length > 0 ? parts.join(' · ') : null,
+    });
+  }
+
+  for (const r of availability) {
+    if (r.player_id !== playerId || r.status !== 'available' || r.picked) continue;
+    const match = scheduleById.get(r.schedule_match_id);
+    if (!match) continue;
+    lines.push({
+      key: `stood-out-${r.schedule_match_id}`,
+      date: match.date,
+      opponent: match.opponent,
+      status: 'stood-out',
+      summary: null,
+    });
+  }
+
+  lines.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  return lines;
+}

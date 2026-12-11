@@ -141,6 +141,7 @@ export const tools: Tool[] = [
       { name: 'Upcoming', href: '/cricket/schedule?tab=upcoming' },
       { name: 'Completed', href: '/cricket/schedule?tab=completed' },
       { name: 'Stats', href: '/cricket/league-stats' },
+      { name: 'Chances', href: '/cricket/chances' },
     ],
     roles: ['cricket', 'admin'],
     feature: 'cricket',

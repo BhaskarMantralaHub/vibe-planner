@@ -22,9 +22,15 @@ function LeagueStatsContent() {
       <SegmentedControl
         ariaLabel="Schedule view"
         options={MATCH_TABS}
+        compactLabels
         active="stats"
         onChange={(key) => {
-          if (key !== 'stats') router.push(`/cricket/schedule?tab=${key}`);
+          if (key === 'stats') return;
+          if (key === 'chances') {
+            router.push('/cricket/chances');
+            return;
+          }
+          router.push(`/cricket/schedule?tab=${key}`);
         }}
       />
       <LeagueStatsView />

@@ -51,6 +51,12 @@
      See --credit-text below for why this is split from --green at all. */
   --credit-text: var(--green);
 
+  /* Accessible orange for small TEXT, same split as --credit-text.
+     --orange (#FBBF24) is 10.2:1 on --card here, so dark keeps it; the
+     light override below is the one that needed darkening. Used by the
+     Chances page's "Due a chance" tag and stood-out lines. */
+  --orange-text: var(--orange);
+
   /* Player-role colours (Roster + PlayerProfile). Neutral on purpose: with
      a blue accent, coloured roles collided with it (and 16 of 19 players
      are all-rounders, so the colour carried little information). The accent
@@ -209,6 +215,12 @@
      public settlement report, which used --green directly. --green-deep is
      5.02:1 on white and already existed for exactly this kind of case. */
   --credit-text: var(--green-deep);
+
+  /* --orange (#D97706) as small text on its own tints is only ~2.6–2.9:1
+     (Chances tag/stood-out lines sit on 10–18% orange tints) — below AA.
+     #92400E is ≥5.3:1 on every one of those tints. Icons/bars keep
+     --orange; only text uses this. */
+  --orange-text: #92400E;
 
   --role-bat: var(--muted);
   --role-bowl: var(--muted);

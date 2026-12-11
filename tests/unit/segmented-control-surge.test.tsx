@@ -205,3 +205,30 @@ describe('SegmentedControl surge — the trail', () => {
     expect(surface().style.background).toBe('var(--segment-selected)');
   });
 });
+
+describe('SegmentedControl compactLabels', () => {
+  const FOUR: SegmentOption[] = [
+    { key: 'upcoming', label: 'Upcoming' },
+    { key: 'completed', label: 'Completed' },
+    { key: 'stats', label: 'Stats' },
+    { key: 'chances', label: 'Chances' },
+  ];
+
+  // The 13px step-down exists for the Matches tabs only. It must stay
+  // opt-in: other 4-segment controls (discipline tabs, finances, scoring)
+  // render at the historical 15px, unchanged.
+  it('keeps 15px at four segments by default', () => {
+    render(<SegmentedControl options={FOUR} active="completed" onChange={vi.fn()} />);
+    expect(screen.getByRole('tab', { name: 'Completed' }).className).toContain('text-[15px]');
+  });
+
+  it('steps down to 13px at four segments when opted in', () => {
+    render(<SegmentedControl options={FOUR} active="completed" onChange={vi.fn()} compactLabels />);
+    expect(screen.getByRole('tab', { name: 'Completed' }).className).toContain('text-[13px]');
+  });
+
+  it('does not step down below four segments even when opted in', () => {
+    render(<SegmentedControl options={OPTIONS} active="a" onChange={vi.fn()} compactLabels />);
+    expect(screen.getByRole('tab', { name: 'A' }).className).toContain('text-[15px]');
+  });
+});
