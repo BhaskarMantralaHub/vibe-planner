@@ -35,6 +35,10 @@ import {
  * the season through cricket_schedule_matches. The table may not exist yet
  * (migration 011 not run) — that read is allowed to fail and simply means
  * "no poll rows", which the list renders as stood out "—".
+ *
+ * When a season is selected, everyone on its roster
+ * (cricket_season_players, left_at null) is listed — players yet to play
+ * sit at the bottom with "—" instead of a percentage.
  */
 
 type MatchRow = {
@@ -53,6 +57,11 @@ type ScheduleRow = {
   opponent: string;
 };
 type AvailabilityDbRow = AvailabilityRow & { schedule_match_id: string };
+type SeasonPlayerRow = {
+  season_id: string;
+  player_id: string;
+  left_at: string | null;
+};
 
 
 /** "Oct 11" — same short form the player sheet's timeline uses. */
@@ -88,6 +97,7 @@ export default function ChancesView() {
   const [roster, setRoster] = useState<{ id: string; name: string }[]>([]);
   const [scheduleAll, setScheduleAll] = useState<ScheduleRow[]>([]);
   const [availabilityAll, setAvailabilityAll] = useState<AvailabilityDbRow[]>([]);
+  const [seasonPlayersAll, setSeasonPlayersAll] = useState<SeasonPlayerRow[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const reload = () => { setError(null); setReloadKey((k) => k + 1); };
   const loadKey = currentTeamId ? `${currentTeamId}:${reloadKey}` : null;
@@ -133,7 +143,15 @@ export default function ChancesView() {
         .from('cricket_availability')
         .select('schedule_match_id, player_id, status, picked')
         .eq('team_id', currentTeamId),
-    ]).then(([mch, bat, bowl, ros, sch, avl]) => {
+      // Season roster: everyone enrolled for the season is listed, even
+      // with no appearances yet (Inique / Mayank, Fall 2026). Allowed to
+      // fail like availability — on error the list falls back to
+      // opportunity-story-only rather than breaking the page.
+      supabase
+        .from('cricket_season_players')
+        .select('season_id, player_id, left_at')
+        .eq('team_id', currentTeamId),
+    ]).then(([mch, bat, bowl, ros, sch, avl, spl]) => {
       if (cancelled) return;
       const err = mch.error ?? bat.error ?? bowl.error ?? ros.error ?? sch.error;
       if (err) {
@@ -146,6 +164,7 @@ export default function ChancesView() {
       setRoster((ros.data ?? []) as { id: string; name: string }[]);
       setScheduleAll((sch.data ?? []) as ScheduleRow[]);
       setAvailabilityAll(avl.error ? [] : ((avl.data ?? []) as AvailabilityDbRow[]));
+      setSeasonPlayersAll(spl.error ? [] : ((spl.data ?? []) as SeasonPlayerRow[]));
       setLoadedFor(`${currentTeamId}:${reloadKey}`);
     });
 
@@ -185,9 +204,23 @@ export default function ChancesView() {
     return availabilityAll.filter((r) => ids.has(r.schedule_match_id));
   }, [availabilityAll, scheduleAll, season]);
 
+  // Season roster for the selected season: enrolled and not left
+  // (left_at null — same convention as the store's season-squad reads).
+  // Guests enrolled for the season count; an active player not enrolled
+  // (Vivek, not playing Fall) does not get a row unless he played/stood
+  // out. Career view (no season) passes null: opportunity-story-only.
+  const seasonRosterIds = useMemo<ReadonlySet<string> | null>(() => {
+    if (!season) return null;
+    return new Set(
+      seasonPlayersAll
+        .filter((sp) => sp.season_id === season.id && sp.left_at === null)
+        .map((sp) => sp.player_id),
+    );
+  }, [season, seasonPlayersAll]);
+
   const rows = useMemo(
-    () => computeChances(roster, batting, bowling, availability),
-    [roster, batting, bowling, availability],
+    () => computeChances(roster, batting, bowling, availability, seasonRosterIds),
+    [roster, batting, bowling, availability, seasonRosterIds],
   );
   // Scoped to the selected season, like the rows themselves — another
   // season's poll rows say nothing about this one's footer.
@@ -290,7 +323,7 @@ export default function ChancesView() {
                     type="button"
                     aria-expanded={expanded}
                     aria-controls={`chances-lines-${r.playerId}`}
-                    aria-label={`${r.name}, available ${r.available} of ${matchCount}, played ${r.played}, ${r.stoodOut === null ? 'stood out not tracked yet' : `stood out ${r.stoodOut} ${r.stoodOut === 1 ? 'time' : 'times'}`}, ${r.pct}% played. Tap for match by match.`}
+                    aria-label={`${r.name}, available ${r.available} of ${matchCount}, played ${r.played}, ${r.stoodOut === null ? 'stood out not tracked yet' : `stood out ${r.stoodOut} ${r.stoodOut === 1 ? 'time' : 'times'}`}, ${r.pct === null ? 'not available yet this season' : `${r.pct}% played`}. Tap for match by match.`}
                     onClick={() => setExpandedId(expanded ? null : r.playerId)}
                     className="block min-h-11 w-full cursor-pointer rounded-[20px] px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cricket)]"
                   >
@@ -319,8 +352,10 @@ export default function ChancesView() {
                         </span>
                       </span>
                       <span className="flex-shrink-0 text-right">
+                        {/* "—" for season-roster players not yet
+                            available: 0/0 is neither 0% nor 100%. */}
                         <span className="block text-[22px] font-bold leading-none tracking-tight tabular-nums text-[var(--text)]">
-                          {r.pct}%
+                          {r.pct === null ? '—' : `${r.pct}%`}
                         </span>
                         <span className="mt-1 block text-[12px] leading-none text-[var(--muted)]">
                           played
@@ -339,13 +374,16 @@ export default function ChancesView() {
                       className="ml-9 mt-2.5 block h-1.5 overflow-hidden rounded-full"
                       style={{ background: 'var(--fill)' }}
                       role="img"
-                      aria-label={`${r.name} played ${r.pct}% of matches they were available for`}
+                      aria-label={r.pct === null
+                        ? `${r.name} has not been available yet this season`
+                        : `${r.name} played ${r.pct}% of matches they were available for`}
                     >
+                      {/* Empty (muted track only) when pct is null. */}
                       <span
                         className="block h-full rounded-full"
                         style={{
-                          width: `${r.pct}%`,
-                          background: r.pct >= 80 ? 'var(--green)' : 'var(--orange)',
+                          width: `${r.pct ?? 0}%`,
+                          background: (r.pct ?? 0) >= 80 ? 'var(--green)' : 'var(--orange)',
                         }}
                       />
                     </span>

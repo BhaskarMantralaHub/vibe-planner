@@ -58,8 +58,13 @@ export interface PlayerChance {
   played: number;
   /** Denominator of the fairness ratio — see module doc. */
   available: number;
-  /** played ÷ available as a whole percentage, 0–100. */
-  pct: number;
+  /**
+   * played ÷ available as a whole percentage, 0–100. Null when available
+   * is 0 (season-roster player who has not been available yet — Inique /
+   * Mayank, Fall 2026): 0/0 is neither 0% nor 100%, so the UI shows "—"
+   * and the row ranks at the bottom.
+   */
+  pct: number | null;
   /** Available in the poll but not picked. Null = season has no poll rows. */
   stoodOut: number | null;
   innings: number;
@@ -80,18 +85,31 @@ function ballsFromOvers(overs: number): number {
  * Ranked lowest played % first: lowest played÷available %, then more stood-out,
  * then fewer balls faced.
  *
- * Only roster players with an opportunity story are listed: played at
- * least once, or stood out at least once. Someone whose only poll rows say
- * "unavailable" (or picked-then-absent) never appears — listing them at
+ * Players with an opportunity story are always listed: played at least
+ * once, or stood out at least once — including guests who played but are
+ * not on the season roster. When a season is selected the caller also
+ * passes that season's roster (cricket_season_players, left_at null):
+ * everyone on it is listed even with no appearances yet, at the bottom
+ * with pct null. Without that, Inique and Mayank (Fall 2026 roster, yet
+ * to play) were invisible, and the captain could not see who still needs
+ * a first chance. An active player who is NOT on the season roster and
+ * has not played/stood out (Vivek, not playing Fall) stays off the list.
+ * Someone whose only poll rows say "unavailable" (or picked-then-absent)
+ * and who is not on the season roster never appears — listing them at
  * 100% would rank them above players who actually stood out. Rows with a
  * null player_id (unmatched scorecard names) are ignored, same as every
  * other stats view.
+ *
+ * Career view (no season) passes seasonRosterIds = null and keeps the
+ * opportunity-story-only rule: there is no season roster to anchor to,
+ * and the team-wide active list is not a career roster.
  */
 export function computeChances(
   roster: { id: string; name: string }[],
   batting: ChanceBattingRow[],
   bowling: ChanceBowlingRow[],
   availability: AvailabilityRow[],
+  seasonRosterIds: ReadonlySet<string> | null = null,
 ): PlayerChance[] {
   const byPlayer = new Map<string, {
     playedMatches: Set<string>;
@@ -143,30 +161,37 @@ export function computeChances(
   const out: PlayerChance[] = [];
   for (const p of roster) {
     const e = byPlayer.get(p.id);
-    if (!e) continue;
-    const played = e.playedMatches.size;
-    if (played === 0 && e.stoodOut === 0) continue;
-    const available = played + e.stoodOut;
+    const played = e?.playedMatches.size ?? 0;
+    const stoodOutCount = e?.stoodOut ?? 0;
+    const onSeasonRoster = seasonRosterIds?.has(p.id) ?? false;
+    if (played === 0 && stoodOutCount === 0 && !onSeasonRoster) continue;
+    const available = played + stoodOutCount;
     out.push({
       playerId: p.id,
       name: p.name,
       played,
       available,
-      pct: available > 0 ? Math.round((played / available) * 100) : 100,
-      stoodOut: trackingStarted ? e.stoodOut : null,
-      innings: e.inningsMatches.size,
-      didNotBat: e.didNotBat,
-      ballsFaced: e.ballsFaced,
-      ballsBowled: e.ballsBowled,
+      pct: available > 0 ? Math.round((played / available) * 100) : null,
+      stoodOut: trackingStarted ? stoodOutCount : null,
+      innings: e?.inningsMatches.size ?? 0,
+      didNotBat: e?.didNotBat ?? 0,
+      ballsFaced: e?.ballsFaced ?? 0,
+      ballsBowled: e?.ballsBowled ?? 0,
     });
   }
 
-  out.sort((a, b) =>
-    a.pct - b.pct
-    || (b.stoodOut ?? 0) - (a.stoodOut ?? 0)
-    || a.ballsFaced - b.ballsFaced
-    || a.name.localeCompare(b.name),
-  );
+  // Players with a real percentage first, lowest first; not-yet-available
+  // season-roster players (pct null) at the bottom, alphabetical.
+  out.sort((a, b) => {
+    if (a.pct === null || b.pct === null) {
+      if (a.pct === b.pct) return a.name.localeCompare(b.name);
+      return a.pct === null ? 1 : -1;
+    }
+    return a.pct - b.pct
+      || (b.stoodOut ?? 0) - (a.stoodOut ?? 0)
+      || a.ballsFaced - b.ballsFaced
+      || a.name.localeCompare(b.name);
+  });
   return out;
 }
 
