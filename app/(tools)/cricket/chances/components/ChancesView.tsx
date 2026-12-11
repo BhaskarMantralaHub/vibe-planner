@@ -328,8 +328,13 @@ export default function ChancesView() {
                     className="block min-h-11 w-full cursor-pointer rounded-[20px] px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cricket)]"
                   >
                     <span className="flex items-center gap-3">
+                      {/* Rank weight matches LeaderboardList: top 3
+                          semibold ink, the rest medium dim. */}
                       <span
-                        className="w-6 flex-shrink-0 text-center text-[15px] font-medium tabular-nums text-[var(--dim)]"
+                        className={
+                          'w-6 flex-shrink-0 text-center text-[15px] tabular-nums '
+                          + (i < 3 ? 'font-semibold text-[var(--text)]' : 'font-medium text-[var(--dim)]')
+                        }
                       >
                         {i + 1}
                       </span>
@@ -368,8 +373,9 @@ export default function ChancesView() {
                         style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
                       />
                     </span>
-                    {/* Fairness bar: orange when low, green when high. Colour
-                        is backed by the % figure beside it, never alone. */}
+                    {/* Fairness bar: one solid brand fill, same blue as
+                        the FeeTracker progress bar (var(--cricket)) — the
+                        numbers speak, the bar is not a status colour. */}
                     <span
                       className="ml-9 mt-2.5 block h-1.5 overflow-hidden rounded-full"
                       style={{ background: 'var(--fill)' }}
@@ -383,7 +389,7 @@ export default function ChancesView() {
                         className="block h-full rounded-full"
                         style={{
                           width: `${r.pct ?? 0}%`,
-                          background: (r.pct ?? 0) >= 80 ? 'var(--green)' : 'var(--orange)',
+                          background: 'var(--cricket)',
                         }}
                       />
                     </span>
@@ -410,7 +416,7 @@ export default function ChancesView() {
                               : undefined
                           }
                         >
-                          <span className="w-[52px] flex-shrink-0 tabular-nums text-[var(--muted)]">
+                          <span className="w-[52px] flex-shrink-0 font-medium tabular-nums text-[var(--muted)]">
                             {formatLineDate(line.date)}
                           </span>
                           <span className="min-w-0 flex-1">
@@ -447,7 +453,7 @@ export default function ChancesView() {
             })}
           </ol>
 
-          <Text as="p" size="xs" color="muted" className="px-1 leading-relaxed">
+          <Text as="p" size="sm" color="muted" className="px-1 leading-relaxed">
             Stood out = available in the poll but not picked. Unavailable =
             didn&apos;t take the field that match.{' '}
             {trackingStarted
