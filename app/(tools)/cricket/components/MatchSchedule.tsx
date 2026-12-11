@@ -1339,6 +1339,7 @@ export default function MatchSchedule() {
     <SegmentedControl
       ariaLabel="Schedule view"
       options={MATCH_TABS}
+      compactLabels
       active={activeTab}
       onChange={(key) => {
         if (key === 'stats') {

@@ -22,6 +22,7 @@ function LeagueStatsContent() {
       <SegmentedControl
         ariaLabel="Schedule view"
         options={MATCH_TABS}
+        compactLabels
         active="stats"
         onChange={(key) => {
           if (key === 'stats') return;

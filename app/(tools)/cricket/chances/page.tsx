@@ -17,6 +17,7 @@ function ChancesContent() {
       <SegmentedControl
         ariaLabel="Schedule view"
         options={MATCH_TABS}
+        compactLabels
         active="chances"
         onChange={(key) => {
           if (key === 'chances') return;

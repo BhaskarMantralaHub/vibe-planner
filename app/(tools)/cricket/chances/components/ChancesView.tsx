@@ -306,7 +306,12 @@ export default function ChancesView() {
                         {i + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2">
+                        {/* flex-wrap: a long name + the tag don't fit one
+                            line at 360px ("Venkata San…"); the tag drops
+                            below the name instead of clipping it. Short
+                            names stay on one line, so only due rows with
+                            long names grow. */}
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
                             {r.name}
                           </span>
@@ -364,10 +369,17 @@ export default function ChancesView() {
                       />
                     </span>
                   </button>
+                  {/* ml-4, not aligned under the name: the old 52px indent
+                      plus a flex-shrink-0 summary ("7 off 12 · 4 ov,
+                      2 wkts", ~135px) left the opponent ~49px at 360px —
+                      "vs Centu…". The summary now stacks under the
+                      opponent, so the opponent (the identifying info) gets
+                      the full remaining width: ~228px at 360px, enough for
+                      "vs Jolly-lo-Gymkhana". */}
                   {expanded && (
                     <ul
                       id={`chances-lines-${r.playerId}`}
-                      className="mb-3 ml-[52px] mr-4 space-y-1.5 border-t border-[var(--border)] pt-3"
+                      className="mb-3 ml-4 mr-4 space-y-1.5 border-t border-[var(--border)] pt-3"
                     >
                       {linesFor(r.playerId).map((line) => (
                         <li
@@ -382,24 +394,25 @@ export default function ChancesView() {
                           <span className="w-[52px] flex-shrink-0 tabular-nums text-[var(--muted)]">
                             {formatLineDate(line.date)}
                           </span>
-                          <span className="min-w-0 flex-1 truncate font-medium text-[var(--text)]">
-                            vs {line.opponent}
-                          </span>
-                          <span
-                            className="flex-shrink-0 tabular-nums"
-                            style={{
-                              color: line.status === 'stood-out' ? 'var(--orange-text)' : 'var(--muted)',
-                              fontWeight: line.status === 'stood-out' ? 600 : 400,
-                            }}
-                          >
-                            {/* Short status: the long form squeezed the
-                                opponent (the identifying info) to ~0px at
-                                360px. The footer defines "stood out". */}
-                            {line.status === 'stood-out'
-                              ? 'Stood out'
-                              : line.status === 'did-not-bat'
-                                ? 'Did not bat'
-                                : (line.summary ?? 'Played')}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-[var(--text)]">
+                              vs {line.opponent}
+                            </span>
+                            <span
+                              className="block tabular-nums"
+                              style={{
+                                color: line.status === 'stood-out' ? 'var(--orange-text)' : 'var(--muted)',
+                                fontWeight: line.status === 'stood-out' ? 600 : 400,
+                              }}
+                            >
+                              {/* Short status; the footer defines
+                                  "stood out". */}
+                              {line.status === 'stood-out'
+                                ? 'Stood out'
+                                : line.status === 'did-not-bat'
+                                  ? 'Did not bat'
+                                  : (line.summary ?? 'Played')}
+                            </span>
                           </span>
                         </li>
                       ))}
