@@ -20,12 +20,12 @@ import {
 } from '../lib/computeChances';
 
 /**
- * Chances — opportunity metrics ("Design D: Due a chance").
+ * Chances — opportunity metrics.
  *
- * A ranked list, most-due first, answering the captain's rotation question:
+ * A ranked list, lowest played % first, answering the captain's rotation question:
  * who keeps standing out while others play? The measure is played ÷
- * available (see computeChances); the bar and the top-3 highlight exist so
- * the answer is visible before a single number is read.
+ * available (see computeChances). Numbers only, no tags or highlights —
+ * the captain decides who is due.
  *
  * Data loading and season scoping deliberately mirror LeagueStatsView:
  * raw cricclubs rows filtered client-side by the selected season's
@@ -111,7 +111,7 @@ export default function ChancesView() {
         .eq('team_id', currentTeamId),
       supabase
         .from('cricclubs_batting')
-        .select('match_row_id, player_id, runs, balls, not_out, did_not_bat')
+        .select('match_row_id, player_id, runs, balls, not_out, did_not_bat, batting_position')
         .eq('team_id', currentTeamId),
       supabase
         .from('cricclubs_bowling')
@@ -189,7 +189,6 @@ export default function ChancesView() {
     () => computeChances(roster, batting, bowling, availability),
     [roster, batting, bowling, availability],
   );
-  const dueCount = rows.filter((r) => r.due).length;
   // Scoped to the selected season, like the rows themselves — another
   // season's poll rows say nothing about this one's footer.
   const trackingStarted = availability.length > 0;
@@ -208,6 +207,8 @@ export default function ChancesView() {
       id: m.id,
       date: m.match_date,
       opponent: (m.team_a === ours ? m.team_b : m.team_a).replace(/^MTCA\s+/i, ''),
+      winner_team: m.winner_team,
+      result_text: m.result_text,
     }));
   }, [matchesAll, seasonMatchIds, userTeams, currentTeamId]);
   const scheduleInfos = useMemo<ChanceScheduleInfo[]>(
@@ -261,27 +262,24 @@ export default function ChancesView() {
         <EmptyState
           icon={<Hand size={32} />}
           title="No matches yet"
-          description="Once scorecards land for this season, everyone's chances show up here, most due first."
+          description="Once scorecards land for this season, everyone's chances show up here, lowest played % first."
         />
       ) : (
         <>
           <Text as="p" size="sm" color="muted" tabular className="pl-1">
             {matchCount} {matchCount === 1 ? 'match' : 'matches'} · {rows.length}{' '}
-            {rows.length === 1 ? 'player' : 'players'} · {dueCount} due a chance
+            {rows.length === 1 ? 'player' : 'players'}
           </Text>
 
           <ol className="flex flex-col gap-2">
             {rows.map((r, i) => {
-              const due = r.due;
               const expanded = expandedId === r.playerId;
               return (
                 <li
                   key={r.playerId}
                   className="rounded-[20px]"
                   style={{
-                    background: due
-                      ? 'color-mix(in srgb, var(--orange) 10%, var(--card))'
-                      : 'var(--card)',
+                    background: 'var(--card)',
                     boxShadow: 'var(--card-shadow)',
                   }}
                 >
@@ -298,34 +296,13 @@ export default function ChancesView() {
                   >
                     <span className="flex items-center gap-3">
                       <span
-                        className={
-                          'w-6 flex-shrink-0 text-center text-[15px] tabular-nums '
-                          + (due ? 'font-semibold text-[var(--text)]' : 'font-medium text-[var(--dim)]')
-                        }
+                        className="w-6 flex-shrink-0 text-center text-[15px] font-medium tabular-nums text-[var(--dim)]"
                       >
                         {i + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        {/* flex-wrap: a long name + the tag don't fit one
-                            line at 360px ("Venkata San…"); the tag drops
-                            below the name instead of clipping it. Short
-                            names stay on one line, so only due rows with
-                            long names grow. */}
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
-                            {r.name}
-                          </span>
-                          {due && (
-                            <span
-                              className="flex-shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none"
-                              style={{
-                                background: 'color-mix(in srgb, var(--orange) 18%, transparent)',
-                                color: 'var(--orange-text)',
-                              }}
-                            >
-                              Due a chance
-                            </span>
-                          )}
+                        <span className="block truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
+                          {r.name}
                         </span>
                         {/* "Available 3 of 5 · Played 2 · Stood out 1" —
                             full labels, 0 shown too. At 13px that string
@@ -374,8 +351,8 @@ export default function ChancesView() {
                     </span>
                   </button>
                   {/* ml-4, not aligned under the name: the old 52px indent
-                      plus a flex-shrink-0 summary ("7 off 12 · 4 ov,
-                      2 wkts", ~135px) left the opponent ~49px at 360px —
+                      plus a flex-shrink-0 summary left the opponent
+                      ~49px at 360px —
                       "vs Centu…". The summary now stacks under the
                       opponent, so the opponent (the identifying info) gets
                       the full remaining width: ~228px at 360px, enough for
@@ -399,7 +376,12 @@ export default function ChancesView() {
                             {formatLineDate(line.date)}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-[var(--text)]">
+                            {/* Not-played lines are muted throughout, no
+                                highlight: the match happened, he just
+                                wasn't in it. */}
+                            <span
+                              className={`block truncate ${line.status === 'unavailable' ? 'text-[var(--muted)]' : 'font-medium text-[var(--text)]'}`}
+                            >
                               vs {line.opponent}
                             </span>
                             <span
@@ -413,8 +395,8 @@ export default function ChancesView() {
                                   "stood out". */}
                               {line.status === 'stood-out'
                                 ? 'Stood out'
-                                : line.status === 'did-not-bat'
-                                  ? 'Did not bat'
+                                : line.status === 'unavailable'
+                                  ? 'Unavailable'
                                   : (line.summary ?? 'Played')}
                             </span>
                           </span>
@@ -428,7 +410,8 @@ export default function ChancesView() {
           </ol>
 
           <Text as="p" size="xs" color="muted" className="px-1 leading-relaxed">
-            Stood out = available in the poll but not picked.{' '}
+            Stood out = available in the poll but not picked. Unavailable =
+            didn&apos;t take the field that match.{' '}
             {trackingStarted
               ? 'Counts update after every match.'
               : 'Tracking starts Dec 13, 2026.'}

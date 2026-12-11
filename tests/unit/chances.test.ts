@@ -15,7 +15,7 @@ const roster = [
 ];
 
 const bat = (over: Partial<ChanceBattingRow> = {}): ChanceBattingRow => ({
-  match_row_id: 'm1', player_id: 'p1', runs: 12, balls: 10, not_out: false, did_not_bat: false, ...over,
+  match_row_id: 'm1', player_id: 'p1', runs: 12, balls: 10, not_out: false, did_not_bat: false, batting_position: 4, ...over,
 });
 const bowl = (over: Partial<ChanceBowlingRow> = {}): ChanceBowlingRow => ({
   match_row_id: 'm1', player_id: 'p2', overs: 3.4, runs: 20, wickets: 1, ...over,
@@ -48,7 +48,7 @@ describe('computeChances', () => {
       [],
       [],
     );
-    expect(rows[0]!.name).toBe('Manigopal'); // fewer balls faced = due more
+    expect(rows[0]!.name).toBe('Manigopal'); // fewer balls faced ranks first
     expect(rows[0]).toMatchObject({ pct: 100, stoodOut: null, available: 1 });
   });
 
@@ -96,27 +96,112 @@ describe('buildPlayerMatchLines', () => {
   it('interleaves played and stood-out matches by date, stood out marked', () => {
     const lines = buildPlayerMatchLines(
       'p1',
-      [{ id: 'm1', date: '2026-10-11', opponent: 'Jolly-lo-Gymkhana' }],
+      [{ id: 'm1', date: '2026-10-11', opponent: 'Jolly-lo-Gymkhana', winner_team: 'MTCA Sunrisers Manteca', result_text: 'MTCA Sunrisers Manteca won' }],
       [bat({ runs: 2, balls: 6 })],
       [bowl({ player_id: 'p1', overs: 2, wickets: 1 })],
       [{ id: 's1', date: '2026-10-17', opponent: 'Centurions' }],
       [{ player_id: 'p1', status: 'available', picked: false, schedule_match_id: 's1' }],
     );
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatchObject({ status: 'played', summary: '2 off 6 · 2 ov, 1 wkt' });
+    expect(lines[0]).toMatchObject({ status: 'played', summary: 'Batted at No. 4 · Bowled 2 overs' });
     expect(lines[1]).toMatchObject({ status: 'stood-out', opponent: 'Centurions', summary: null });
   });
 
   it('did-not-bat without bowling reads as did-not-bat', () => {
     const lines = buildPlayerMatchLines(
       'p1',
-      [{ id: 'm1', date: '2026-10-03', opponent: 'California Eagles' }],
+      [{ id: 'm1', date: '2026-10-03', opponent: 'California Eagles', winner_team: 'MTCA Sunrisers Manteca', result_text: 'MTCA Sunrisers Manteca won' }],
       [bat({ did_not_bat: true, runs: 0, balls: 0 })],
       [],
       [],
       [],
     );
     expect(lines[0]!.status).toBe('did-not-bat');
+    expect(lines[0]!.summary).toBe('Did not bat · Did not bowl');
+  });
+
+  it('summary shows batting position and overs, never runs or wickets', () => {
+    const match = [{ id: 'm1', date: '2026-10-11', opponent: 'Jolly-lo-Gymkhana', winner_team: 'MTCA Sunrisers Manteca', result_text: 'MTCA Sunrisers Manteca won' }];
+    const summary = (batting: ChanceBattingRow[], bowling: ChanceBowlingRow[]) =>
+      buildPlayerMatchLines('p1', match, batting, bowling, [], [])[0]!.summary;
+
+    // Batted, did not bowl.
+    expect(summary([bat({ batting_position: 4 })], [])).toBe('Batted at No. 4 · Did not bowl');
+    // Did not bat, bowled.
+    expect(summary(
+      [bat({ did_not_bat: true, runs: 0, balls: 0, batting_position: null })],
+      [bowl({ player_id: 'p1', overs: 4 })],
+    )).toBe('Did not bat · Bowled 4 overs');
+    // Singular over, and fractional overs as on the scorecard.
+    expect(summary([bat({ batting_position: 7 })], [bowl({ player_id: 'p1', overs: 1 })]))
+      .toBe('Batted at No. 7 · Bowled 1 over');
+    expect(summary([bat({ batting_position: 7 })], [bowl({ player_id: 'p1', overs: 2.3 })]))
+      .toBe('Batted at No. 7 · Bowled 2.3 overs');
+    // Position missing on a batted innings: no invented number.
+    expect(summary([bat({ batting_position: null })], [])).toBe('Batted · Did not bowl');
+  });
+});
+
+describe('buildPlayerMatchLines — unavailable gaps', () => {
+  const match = (id: string, date: string, opponent: string, over = {}) => ({
+    id, date, opponent,
+    winner_team: 'MTCA Sunrisers Manteca', result_text: 'MTCA Sunrisers Manteca won',
+    ...over,
+  });
+  // Fall 2026 shape: 5 played matches + Dec 5 no-result.
+  const fall = [
+    match('m1', '2026-10-03', 'California Eagles'),
+    match('m2', '2026-10-11', 'Jolly-lo-Gymkhana'),
+    match('m3', '2026-10-17', 'Centurions'),
+    match('m4', '2026-10-25', 'Mountaineers'),
+    match('m5', '2026-10-31', 'Dhurandhars'),
+    match('m6', '2026-12-05', 'Asuras', { winner_team: null, result_text: 'No Result' }),
+  ];
+
+  it('lists every played match; the missing one reads Unavailable (Vittal pattern)', () => {
+    // Played Oct 3, 11, 17, 31 — missing Oct 25 vs Mountaineers.
+    const batting = ['m1', 'm2', 'm3', 'm5'].map((id) => bat({ match_row_id: id }));
+    const lines = buildPlayerMatchLines('p1', fall, batting, [], [], []);
+    expect(lines).toHaveLength(5); // Dec 5 no-result excluded
+    expect(lines.map((l) => l.status)).toEqual([
+      'played', 'played', 'played', 'unavailable', 'played',
+    ]);
+    expect(lines[3]).toMatchObject({
+      date: '2026-10-25', opponent: 'Mountaineers', summary: null,
+    });
+  });
+
+  it('a stood-out match is not duplicated as Unavailable (Vikram pattern)', () => {
+    // Played Oct 11, stood out Oct 17 and Oct 25.
+    const lines = buildPlayerMatchLines(
+      'p1',
+      fall,
+      [bat({ match_row_id: 'm2' })],
+      [],
+      [
+        { id: 's3', date: '2026-10-17', opponent: 'Centurions' },
+        { id: 's4', date: '2026-10-25', opponent: 'Mountaineers' },
+      ],
+      [
+        { player_id: 'p1', status: 'available', picked: false, schedule_match_id: 's3' },
+        { player_id: 'p1', status: 'available', picked: false, schedule_match_id: 's4' },
+      ],
+    );
+    expect(lines).toHaveLength(5);
+    expect(lines.map((l) => `${l.date}:${l.status}`)).toEqual([
+      '2026-10-03:unavailable',
+      '2026-10-11:played',
+      '2026-10-17:stood-out',
+      '2026-10-25:stood-out',
+      '2026-10-31:unavailable',
+    ]);
+  });
+
+  it('no-result match never appears, even as Unavailable', () => {
+    const lines = buildPlayerMatchLines('p1', fall, [], [], [], []);
+    expect(lines).toHaveLength(5);
+    expect(lines.every((l) => l.status === 'unavailable')).toBe(true);
+    expect(lines.some((l) => l.opponent === 'Asuras')).toBe(false);
   });
 });
 
@@ -142,26 +227,6 @@ describe('review fixes', () => {
       [avail({ picked: true }), avail({ picked: true })],
     );
     expect(rows[0]).toMatchObject({ played: 1, available: 1, pct: 100, stoodOut: 0 });
-  });
-
-  it('due tag only below 100% / stood out > 0, capped at top 3', () => {
-    // Nobody owed anything: no tags at all.
-    const even = computeChances(
-      roster,
-      [bat(), bat({ player_id: 'p2' })],
-      [],
-      [],
-    );
-    expect(even.every((r) => !r.due)).toBe(true);
-
-    // One player owed: only they are tagged, not a full top 3.
-    const owed = computeChances(
-      roster,
-      [bat(), bat({ player_id: 'p2' })],
-      [],
-      [avail()],
-    );
-    expect(owed.filter((r) => r.due).map((r) => r.name)).toEqual(['Subbu']);
   });
 
   it('excludes unavailable-only and picked-absent-only voters', () => {
