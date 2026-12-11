@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildPlayerMatchLines,
   computeChances,
+  countPlayedMatches,
   type AvailabilityRow,
   type ChanceBattingRow,
   type ChanceBowlingRow,
@@ -116,5 +117,74 @@ describe('buildPlayerMatchLines', () => {
       [],
     );
     expect(lines[0]!.status).toBe('did-not-bat');
+  });
+});
+
+describe('review fixes', () => {
+  it('season with any poll rows: everyone gets a stood-out count, never a dash', () => {
+    // Seed-only backfill shape: p1 stood out, p2 has no poll rows at all.
+    const rows = computeChances(
+      roster,
+      [bat(), bat({ player_id: 'p2' })],
+      [],
+      [avail()],
+    );
+    expect(rows.find((r) => r.name === 'Subbu')!.stoodOut).toBe(1);
+    expect(rows.find((r) => r.name === 'Manigopal')!.stoodOut).toBe(0);
+  });
+
+  it('picked but absent does not penalize (Akash/Kittu Oct 17 pattern)', () => {
+    // Available + picked for a match he then missed, played another.
+    const rows = computeChances(
+      roster,
+      [bat()],
+      [],
+      [avail({ picked: true }), avail({ picked: true })],
+    );
+    expect(rows[0]).toMatchObject({ played: 1, available: 1, pct: 100, stoodOut: 0 });
+  });
+
+  it('due tag only below 100% / stood out > 0, capped at top 3', () => {
+    // Nobody owed anything: no tags at all.
+    const even = computeChances(
+      roster,
+      [bat(), bat({ player_id: 'p2' })],
+      [],
+      [],
+    );
+    expect(even.every((r) => !r.due)).toBe(true);
+
+    // One player owed: only they are tagged, not a full top 3.
+    const owed = computeChances(
+      roster,
+      [bat(), bat({ player_id: 'p2' })],
+      [],
+      [avail()],
+    );
+    expect(owed.filter((r) => r.due).map((r) => r.name)).toEqual(['Subbu']);
+  });
+
+  it('excludes unavailable-only and picked-absent-only voters', () => {
+    const rows = computeChances(
+      roster,
+      [bat()],
+      [],
+      [
+        avail({ player_id: 'p2', status: 'unavailable' }),
+        avail({ player_id: 'p3', picked: true }),
+      ],
+    );
+    expect(rows.map((r) => r.name)).toEqual(['Subbu']);
+  });
+
+  it('countPlayedMatches excludes no-result/cancelled, keeps ties', () => {
+    const matches = [
+      { winner_team: 'MTCA Sunrisers Manteca', result_text: 'MTCA Sunrisers Manteca won by 4 Wickets' },
+      { winner_team: null, result_text: 'No Result' },
+      { winner_team: null, result_text: 'Match cancelled' },
+      { winner_team: null, result_text: 'Match Tied' },
+      { winner_team: null, result_text: null },
+    ];
+    expect(countPlayedMatches(matches)).toBe(2);
   });
 });

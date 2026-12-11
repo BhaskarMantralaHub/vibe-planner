@@ -247,8 +247,14 @@ function SegmentedControl({ options, active, onChange, className, ariaLabel }: S
              * sliding indicator above, never by the tab moving. */
             className={cn(
               // 48px tall, 15px text — native iOS proportions. Text only: no
-              // icons (user decision, 2026-10).
-              'pressable-selection relative z-10 flex min-w-0 flex-1 min-h-12 items-center justify-center gap-1.5 px-2 rounded-[10px] text-[15px] cursor-pointer select-none',
+              // icons (user decision, 2026-10). Four or more segments step
+              // down to 13px / px-1: at a 360px viewport the rail leaves
+              // ~82px per cell, and "Completed" at 15px semibold needs
+              // ~78px of text room — it truncated to "Complet…". At 13px
+              // it needs ~66px and fits the ~74px px-1 leaves. Two- and
+              // three-segment controls are untouched.
+              'pressable-selection relative z-10 flex min-w-0 flex-1 min-h-12 items-center justify-center gap-1.5 rounded-[10px] cursor-pointer select-none',
+              options.length >= 4 ? 'px-1 text-[13px]' : 'px-2 text-[15px]',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
               // Weight is the non-colour half of the selected cue.
               isActive ? 'font-semibold' : 'font-medium',

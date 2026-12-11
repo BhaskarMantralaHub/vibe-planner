@@ -11,6 +11,7 @@ import { matchIdsForLeague } from '../../league-stats/lib/seasonAggregates';
 import {
   buildPlayerMatchLines,
   computeChances,
+  countPlayedMatches,
   type AvailabilityRow,
   type ChanceBattingRow,
   type ChanceBowlingRow,
@@ -42,6 +43,8 @@ type MatchRow = {
   match_date: string | null;
   team_a: string;
   team_b: string;
+  winner_team: string | null;
+  result_text: string | null;
 };
 type ScheduleRow = {
   id: string;
@@ -51,7 +54,6 @@ type ScheduleRow = {
 };
 type AvailabilityDbRow = AvailabilityRow & { schedule_match_id: string };
 
-const DUE_COUNT = 3;
 
 /** "Oct 11" — same short form the player sheet's timeline uses. */
 function formatLineDate(date: string | null): string {
@@ -73,7 +75,9 @@ export default function ChancesView() {
     });
   }, [loadSeasons]);
 
-  const [error, setError] = useState<string | null>(null);
+  // Keyed to the load it came from: an error from a previous team/reload
+  // must not stick around (and suppress the skeleton) after a switch.
+  const [error, setError] = useState<{ key: string; message: string } | null>(null);
   // Which (team, reload) pair the data on screen belongs to; anything else
   // is still loading. Derived rather than set in the effect, so the load
   // effect never writes state synchronously.
@@ -90,7 +94,7 @@ export default function ChancesView() {
   const clientError = currentTeamId && !getSupabaseClient()
     ? 'Supabase client unavailable'
     : null;
-  const shownError = error ?? clientError;
+  const shownError = (error && error.key === loadKey ? error.message : null) ?? clientError;
   const loading = loadKey !== null && loadedFor !== loadKey && !shownError;
 
   useEffect(() => {
@@ -103,7 +107,7 @@ export default function ChancesView() {
     Promise.all([
       supabase
         .from('cricclubs_matches')
-        .select('id, cricclubs_league_id, match_date, team_a, team_b')
+        .select('id, cricclubs_league_id, match_date, team_a, team_b, winner_team, result_text')
         .eq('team_id', currentTeamId),
       supabase
         .from('cricclubs_batting')
@@ -133,7 +137,7 @@ export default function ChancesView() {
       if (cancelled) return;
       const err = mch.error ?? bat.error ?? bowl.error ?? ros.error ?? sch.error;
       if (err) {
-        setError(err.message);
+        setError({ key: `${currentTeamId}:${reloadKey}`, message: err.message });
         return;
       }
       setMatchesAll((mch.data ?? []) as MatchRow[]);
@@ -160,7 +164,12 @@ export default function ChancesView() {
     [season, matchesAll],
   );
 
-  const matchCount = seasonMatchIds ? seasonMatchIds.size : matchesAll.length;
+  // No-result/cancelled fixtures are rows in cricclubs_matches too, but
+  // nobody got a chance in them (Dec 5 vs Asuras) — the summary counts
+  // only matches that actually happened.
+  const matchCount = countPlayedMatches(
+    seasonMatchIds ? matchesAll.filter((m) => seasonMatchIds.has(m.id)) : matchesAll,
+  );
   const batting = useMemo(
     () => (seasonMatchIds ? battingAll.filter((r) => seasonMatchIds.has(r.match_row_id)) : battingAll),
     [battingAll, seasonMatchIds],
@@ -180,8 +189,10 @@ export default function ChancesView() {
     () => computeChances(roster, batting, bowling, availability),
     [roster, batting, bowling, availability],
   );
-  const dueCount = Math.min(DUE_COUNT, rows.length);
-  const trackingStarted = availabilityAll.length > 0;
+  const dueCount = rows.filter((r) => r.due).length;
+  // Scoped to the selected season, like the rows themselves — another
+  // season's poll rows say nothing about this one's footer.
+  const trackingStarted = availability.length > 0;
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // Opponent names for the expanded per-match lines. Cricclubs names our
@@ -261,12 +272,12 @@ export default function ChancesView() {
 
           <ol className="flex flex-col gap-2">
             {rows.map((r, i) => {
-              const due = i < DUE_COUNT;
+              const due = r.due;
               const expanded = expandedId === r.playerId;
               return (
                 <li
                   key={r.playerId}
-                  className="rounded-[20px] px-4 py-3"
+                  className="rounded-[20px]"
                   style={{
                     background: due
                       ? 'color-mix(in srgb, var(--orange) 10%, var(--card))'
@@ -274,78 +285,90 @@ export default function ChancesView() {
                     boxShadow: 'var(--card-shadow)',
                   }}
                 >
+                  {/* The whole card is the tap target (bar included): a
+                      button only as tall as name+subtitle left the card's
+                      lower half dead on a phone. */}
                   <button
                     type="button"
                     aria-expanded={expanded}
-                    aria-label={`${r.name}, played ${r.pct}% of matches they were available for. Tap for match by match.`}
+                    aria-controls={`chances-lines-${r.playerId}`}
+                    aria-label={`${r.name}, played ${r.pct}% of matches they were available for${r.stoodOut === null ? '' : `, stood out ${r.stoodOut} ${r.stoodOut === 1 ? 'time' : 'times'}`}. Tap for match by match.`}
                     onClick={() => setExpandedId(expanded ? null : r.playerId)}
-                    className="flex w-full cursor-pointer items-center gap-3 text-left"
+                    className="block min-h-11 w-full cursor-pointer rounded-[20px] px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cricket)]"
                   >
-                    <span
-                      className={
-                        'w-6 flex-shrink-0 text-center text-[15px] tabular-nums '
-                        + (due ? 'font-semibold text-[var(--text)]' : 'font-medium text-[var(--dim)]')
-                      }
-                    >
-                      {i + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
-                          {r.name}
-                        </span>
-                        {due && (
-                          <span
-                            className="flex-shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none"
-                            style={{
-                              background: 'color-mix(in srgb, var(--orange) 18%, transparent)',
-                              color: 'var(--orange)',
-                            }}
-                          >
-                            Due a chance
+                    <span className="flex items-center gap-3">
+                      <span
+                        className={
+                          'w-6 flex-shrink-0 text-center text-[15px] tabular-nums '
+                          + (due ? 'font-semibold text-[var(--text)]' : 'font-medium text-[var(--dim)]')
+                        }
+                      >
+                        {i + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
+                            {r.name}
                           </span>
-                        )}
+                          {due && (
+                            <span
+                              className="flex-shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none"
+                              style={{
+                                background: 'color-mix(in srgb, var(--orange) 18%, transparent)',
+                                color: 'var(--orange-text)',
+                              }}
+                            >
+                              Due a chance
+                            </span>
+                          )}
+                        </span>
+                        {/* Short form, no repeated % (it is the big number
+                            on the right): "Played 1/5 · stood out 4×" fits
+                            the ~180px a 360px phone leaves here, so the
+                            stood-out count — the point of the page — is
+                            never the part that truncates away. */}
+                        <span className="block truncate text-[13px] leading-snug text-[var(--muted)] tabular-nums">
+                          Played {r.played}/{r.available} · stood out{' '}
+                          {r.stoodOut === null ? '—' : `${r.stoodOut}×`}
+                        </span>
                       </span>
-                      <span className="block truncate text-[13px] leading-snug text-[var(--muted)] tabular-nums">
-                        Played {r.played} of {r.available} available · {r.pct}% · stood out{' '}
-                        {r.stoodOut === null
-                          ? '—'
-                          : `${r.stoodOut} ${r.stoodOut === 1 ? 'time' : 'times'}`}
+                      <span className="flex-shrink-0 text-right">
+                        <span className="block text-[22px] font-bold leading-none tracking-tight tabular-nums text-[var(--text)]">
+                          {r.pct}%
+                        </span>
+                        <span className="mt-1 block text-[12px] leading-none text-[var(--muted)]">
+                          played
+                        </span>
                       </span>
+                      <ChevronDown
+                        size={18}
+                        aria-hidden
+                        className="flex-shrink-0 text-[var(--dim)] transition-transform duration-200"
+                        style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                      />
                     </span>
-                    <span className="flex-shrink-0 text-right">
-                      <span className="block text-[22px] font-bold leading-none tracking-tight tabular-nums text-[var(--text)]">
-                        {r.pct}%
-                      </span>
-                      <span className="mt-1 block text-[12px] leading-none text-[var(--muted)]">
-                        played
-                      </span>
+                    {/* Fairness bar: orange when low, green when high. Colour
+                        is backed by the % figure beside it, never alone. */}
+                    <span
+                      className="ml-9 mt-2.5 block h-1.5 overflow-hidden rounded-full"
+                      style={{ background: 'var(--fill)' }}
+                      role="img"
+                      aria-label={`${r.name} played ${r.pct}% of matches they were available for`}
+                    >
+                      <span
+                        className="block h-full rounded-full"
+                        style={{
+                          width: `${r.pct}%`,
+                          background: r.pct >= 80 ? 'var(--green)' : 'var(--orange)',
+                        }}
+                      />
                     </span>
-                    <ChevronDown
-                      size={18}
-                      aria-hidden
-                      className="flex-shrink-0 text-[var(--dim)] transition-transform duration-200"
-                      style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
-                    />
                   </button>
-                  {/* Fairness bar: orange when low, green when high. Colour is
-                      backed by the % figure beside it, never alone. */}
-                  <div
-                    className="ml-9 mt-2.5 h-1.5 overflow-hidden rounded-full"
-                    style={{ background: 'var(--fill)' }}
-                    role="img"
-                    aria-label={`${r.name} played ${r.pct}% of matches they were available for`}
-                  >
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${r.pct}%`,
-                        background: r.pct >= 80 ? 'var(--green)' : 'var(--orange)',
-                      }}
-                    />
-                  </div>
                   {expanded && (
-                    <ul className="ml-9 mt-3 space-y-1.5 border-t border-[var(--border)] pt-3">
+                    <ul
+                      id={`chances-lines-${r.playerId}`}
+                      className="mb-3 ml-[52px] mr-4 space-y-1.5 border-t border-[var(--border)] pt-3"
+                    >
                       {linesFor(r.playerId).map((line) => (
                         <li
                           key={line.key}
@@ -365,12 +388,15 @@ export default function ChancesView() {
                           <span
                             className="flex-shrink-0 tabular-nums"
                             style={{
-                              color: line.status === 'stood-out' ? 'var(--orange)' : 'var(--muted)',
+                              color: line.status === 'stood-out' ? 'var(--orange-text)' : 'var(--muted)',
                               fontWeight: line.status === 'stood-out' ? 600 : 400,
                             }}
                           >
+                            {/* Short status: the long form squeezed the
+                                opponent (the identifying info) to ~0px at
+                                360px. The footer defines "stood out". */}
                             {line.status === 'stood-out'
-                              ? 'Stood out — available, not picked'
+                              ? 'Stood out'
                               : line.status === 'did-not-bat'
                                 ? 'Did not bat'
                                 : (line.summary ?? 'Played')}

@@ -13,10 +13,16 @@
  * punishes nor rewards you — absence neutrality is what makes the number
  * feel fair rather than arbitrary.
  *
- * Poll tracking starts 2026-12-13; before that there are no availability
- * rows. A player with NO availability rows gets available = played (100%)
- * and stoodOut = null, which the UI renders as "—" rather than inventing a
- * stood-out count nobody recorded.
+ * Poll tracking starts 2026-12-13 (Fall 2026 was backfilled). Tracking is
+ * a per-season fact: if the season has ANY availability rows, every player
+ * gets a real stood-out count (0 included) — showing "—" for one player
+ * and a count for the next reads as missing data, not fairness. Only a
+ * season with no poll rows at all renders stoodOut = null ("—").
+ *
+ * available = played + stoodOut, full stop. A player who was picked but
+ * then absent (Akash/Kittu, Oct 17) is NOT penalized: their poll row says
+ * available+picked, but they neither played nor stood out, so the match
+ * enters neither side of the ratio.
  */
 
 export interface ChanceBattingRow {
@@ -52,8 +58,10 @@ export interface PlayerChance {
   available: number;
   /** played ÷ available as a whole percentage, 0–100. */
   pct: number;
-  /** Available in the poll but not picked. Null = no poll rows recorded. */
+  /** Available in the poll but not picked. Null = season has no poll rows. */
   stoodOut: number | null;
+  /** Top-3 most due AND actually owed (below 100% or stood out). */
+  due: boolean;
   innings: number;
   didNotBat: number;
   ballsFaced: number;
@@ -72,10 +80,12 @@ function ballsFromOvers(overs: number): number {
  * Ranked most-due first: lowest played÷available %, then more stood-out,
  * then fewer balls faced (the player who also barely batted is due more).
  *
- * Only roster players who either appeared in a match or have poll rows are
- * listed — a roster name with neither has no opportunity story to tell yet.
- * Rows with a null player_id (unmatched scorecard names) are ignored, same
- * as every other stats view.
+ * Only roster players with an opportunity story are listed: played at
+ * least once, or stood out at least once. Someone whose only poll rows say
+ * "unavailable" (or picked-then-absent) never appears — listing them at
+ * 100% would rank them above players who actually stood out. Rows with a
+ * null player_id (unmatched scorecard names) are ignored, same as every
+ * other stats view.
  */
 export function computeChances(
   roster: { id: string; name: string }[],
@@ -89,9 +99,7 @@ export function computeChances(
     didNotBat: number;
     ballsFaced: number;
     ballsBowled: number;
-    available: number;
     stoodOut: number;
-    hasPollRows: boolean;
   }>();
   const entry = (id: string) => {
     let e = byPlayer.get(id);
@@ -102,9 +110,7 @@ export function computeChances(
         didNotBat: 0,
         ballsFaced: 0,
         ballsBowled: 0,
-        available: 0,
         stoodOut: 0,
-        hasPollRows: false,
       };
       byPlayer.set(id, e);
     }
@@ -129,35 +135,26 @@ export function computeChances(
     e.ballsBowled += ballsFromOvers(r.overs ?? 0);
   }
   for (const r of availability) {
-    const e = entry(r.player_id);
-    e.hasPollRows = true;
-    if (r.status === 'available') {
-      e.available += 1;
-      if (!r.picked) e.stoodOut += 1;
-    }
+    if (r.status === 'available' && !r.picked) entry(r.player_id).stoodOut += 1;
   }
+  // Tracking is a season-level fact (see module doc).
+  const trackingStarted = availability.length > 0;
 
   const out: PlayerChance[] = [];
   for (const p of roster) {
     const e = byPlayer.get(p.id);
     if (!e) continue;
     const played = e.playedMatches.size;
-    if (played === 0 && !e.hasPollRows) continue;
-    // Denominator: played + stood out, floored at the poll's available
-    // count. The two agree when poll rows are complete; when only
-    // stood-out rows were backfilled (Fall 2026), played + stood out is
-    // the honest count, and a player who simply did not vote available is
-    // never penalized for matches they never claimed.
-    const available = e.hasPollRows
-      ? Math.max(played + e.stoodOut, e.available)
-      : played;
+    if (played === 0 && e.stoodOut === 0) continue;
+    const available = played + e.stoodOut;
     out.push({
       playerId: p.id,
       name: p.name,
       played,
       available,
       pct: available > 0 ? Math.round((played / available) * 100) : 100,
-      stoodOut: e.hasPollRows ? e.stoodOut : null,
+      stoodOut: trackingStarted ? e.stoodOut : null,
+      due: false, // set after sorting, below
       innings: e.inningsMatches.size,
       didNotBat: e.didNotBat,
       ballsFaced: e.ballsFaced,
@@ -171,7 +168,31 @@ export function computeChances(
     || a.ballsFaced - b.ballsFaced
     || a.name.localeCompare(b.name),
   );
+  // "Due a chance" is the top 3 of the ranking, but only when they are
+  // actually owed one. Before poll tracking (everyone at 100%) or in a
+  // season where rotation was even, tagging three players anyway would
+  // invent a grievance the numbers do not support.
+  out.forEach((r, i) => {
+    r.due = i < 3 && (r.pct < 100 || (r.stoodOut ?? 0) > 0);
+  });
   return out;
+}
+
+/**
+ * Matches that actually happened, for the summary line. A no-result /
+ * cancelled fixture (Dec 5 vs Asuras, "No Result", no winner) sits in
+ * cricclubs_matches like any other row, but nobody got a chance in it, so
+ * it must not inflate the count. A tied match DID happen: it has a result
+ * text that is not a no-result, so it counts.
+ */
+export function countPlayedMatches(
+  matches: { winner_team: string | null; result_text: string | null }[],
+): number {
+  return matches.filter((m) => {
+    if (m.winner_team) return true;
+    const text = (m.result_text ?? '').trim().toLowerCase();
+    return text !== '' && !/no result|cancel|abandon|walkover|forfeit/.test(text);
+  }).length;
 }
 
 /* ── Per-match detail (the expanded row) ─────────────────────────────────── */
