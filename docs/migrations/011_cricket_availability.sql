@@ -71,8 +71,10 @@ CREATE POLICY "Team admin delete availability" ON cricket_availability
 --   Oct 17 vs Centurions        : Fayaz Syed, Vikramkumar Golanukonda
 --       (Ashok was announced backup but actually played; Akash and Kittu
 --        were announced in the XI but absent — neither counts as stood out)
---   Oct 25 vs Mountaineers      : Adi Jesta, Venkat Gudala (Kittu),
+--   Oct 25 vs Mountaineers      : Venkat Gudala (Kittu),
 --                                 Vikramkumar Golanukonda
+--       (Adi was announced backup but actually played — Subbu dropped
+--        out last minute; cross-checked against scorecard Dec 10, 2026)
 --   Oct 31 vs Dhurandhars       : none
 -- Only stood-out rows are seeded. The Chances page computes
 -- available = played + stood out, so picked rows are not needed for the
@@ -86,7 +88,6 @@ FROM (VALUES
   ('2026-10-11'::date, 'Jolly-lo-Gymkhana', 'Naresh Muthaluru'),
   ('2026-10-17'::date, 'Centurions',        'Fayaz Syed'),
   ('2026-10-17'::date, 'Centurions',        'Vikramkumar Golanukonda'),
-  ('2026-10-25'::date, 'Mountaineers',      'Adi Jesta'),
   ('2026-10-25'::date, 'Mountaineers',      'Venkat Gudala (Kittu)'),
   ('2026-10-25'::date, 'Mountaineers',      'Vikramkumar Golanukonda')
 ) AS seed(match_date, opponent, player_name)
