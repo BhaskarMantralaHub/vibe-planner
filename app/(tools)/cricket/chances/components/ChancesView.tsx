@@ -207,6 +207,8 @@ export default function ChancesView() {
       id: m.id,
       date: m.match_date,
       opponent: (m.team_a === ours ? m.team_b : m.team_a).replace(/^MTCA\s+/i, ''),
+      winner_team: m.winner_team,
+      result_text: m.result_text,
     }));
   }, [matchesAll, seasonMatchIds, userTeams, currentTeamId]);
   const scheduleInfos = useMemo<ChanceScheduleInfo[]>(
@@ -374,7 +376,12 @@ export default function ChancesView() {
                             {formatLineDate(line.date)}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-[var(--text)]">
+                            {/* Not-played lines are muted throughout, no
+                                highlight: the match happened, he just
+                                wasn't in it. */}
+                            <span
+                              className={`block truncate ${line.status === 'unavailable' ? 'text-[var(--muted)]' : 'font-medium text-[var(--text)]'}`}
+                            >
                               vs {line.opponent}
                             </span>
                             <span
@@ -388,7 +395,9 @@ export default function ChancesView() {
                                   "stood out". */}
                               {line.status === 'stood-out'
                                 ? 'Stood out'
-                                : (line.summary ?? 'Played')}
+                                : line.status === 'unavailable'
+                                  ? 'Unavailable'
+                                  : (line.summary ?? 'Played')}
                             </span>
                           </span>
                         </li>
@@ -401,7 +410,8 @@ export default function ChancesView() {
           </ol>
 
           <Text as="p" size="xs" color="muted" className="px-1 leading-relaxed">
-            Stood out = available in the poll but not picked.{' '}
+            Stood out = available in the poll but not picked. Unavailable =
+            didn&apos;t take the field that match.{' '}
             {trackingStarted
               ? 'Counts update after every match.'
               : 'Tracking starts Dec 13, 2026.'}

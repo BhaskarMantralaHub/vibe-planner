@@ -177,14 +177,18 @@ export function computeChances(
  * it must not inflate the count. A tied match DID happen: it has a result
  * text that is not a no-result, so it counts.
  */
+export function isPlayedMatch(
+  m: { winner_team: string | null; result_text: string | null },
+): boolean {
+  if (m.winner_team) return true;
+  const text = (m.result_text ?? '').trim().toLowerCase();
+  return text !== '' && !/no result|cancel|abandon|walkover|forfeit/.test(text);
+}
+
 export function countPlayedMatches(
   matches: { winner_team: string | null; result_text: string | null }[],
 ): number {
-  return matches.filter((m) => {
-    if (m.winner_team) return true;
-    const text = (m.result_text ?? '').trim().toLowerCase();
-    return text !== '' && !/no result|cancel|abandon|walkover|forfeit/.test(text);
-  }).length;
+  return matches.filter(isPlayedMatch).length;
 }
 
 /* ── Per-match detail (the expanded row) ─────────────────────────────────── */
@@ -193,6 +197,9 @@ export interface ChanceMatchInfo {
   id: string;
   date: string | null;
   opponent: string;
+  /** For isPlayedMatch: no-result/cancelled fixtures get no "unavailable" line. */
+  winner_team: string | null;
+  result_text: string | null;
 }
 
 export interface ChanceScheduleInfo {
@@ -205,11 +212,11 @@ export interface PlayerMatchLine {
   key: string;
   date: string | null;
   opponent: string;
-  status: 'played' | 'did-not-bat' | 'stood-out';
+  status: 'played' | 'did-not-bat' | 'stood-out' | 'unavailable';
   /**
    * Opportunity, not performance — where they batted and whether they
    * bowled: "Batted at No. 4 · Did not bowl", "Did not bat · Bowled 4
-   * overs". Null for stood-out lines.
+   * overs". Null for stood-out and unavailable lines.
    */
   summary: string | null;
 }
@@ -223,15 +230,23 @@ function bowledLabel(balls: number): string {
 }
 
 /**
- * One player's matches, oldest first: every match they appeared in, plus
- * every match they stood out (available, not picked) — the stood-out lines
- * are the point of the page, so they are first-class rows here, marked by
- * status for the UI to highlight.
+ * One player's matches, oldest first: EVERY match that was played in scope
+ * (the same set countPlayedMatches counts — no-result/cancelled fixtures
+ * excluded), so the expanded view reconciles with the summary strip.
+ *
+ * - Appeared in it: played line with batting position + overs.
+ * - Stood out (available, not picked): orange line — the point of the page.
+ * - Neither (unavailable / not in the squad / picked but absent):
+ *   "Unavailable" line, muted. Without it a missing match is invisible and
+ *   "Available 4 of 5" can't be traced to the match that was missed.
  *
  * Played matches come from scorecard rows; stood-out matches from poll
  * rows joined to the schedule for date/opponent. A stood-out poll row whose
  * schedule match is unknown (deleted fixture) is skipped rather than shown
- * dateless.
+ * dateless. Stood-out lines are keyed by schedule id while played/unavailable
+ * lines are keyed by scorecard match id, so the same fixture is matched
+ * across the two by date (plus opponent when a date has two matches) to
+ * avoid showing it as both "Stood out" and "Unavailable".
  */
 export function buildPlayerMatchLines(
   playerId: string,
@@ -268,15 +283,45 @@ export function buildPlayerMatchLines(
     });
   }
 
+  const stoodOutLines: PlayerMatchLine[] = [];
   for (const r of availability) {
     if (r.player_id !== playerId || r.status !== 'available' || r.picked) continue;
     const match = scheduleById.get(r.schedule_match_id);
     if (!match) continue;
-    lines.push({
+    stoodOutLines.push({
       key: `stood-out-${r.schedule_match_id}`,
       date: match.date,
       opponent: match.opponent,
       status: 'stood-out',
+      summary: null,
+    });
+  }
+  lines.push(...stoodOutLines);
+
+  // Fill the gaps: every played match the player neither appeared in nor
+  // stood out for is a "Unavailable" line. A stood-out fixture is the same
+  // match as a scorecard row when the dates agree — and, on a double-header
+  // date, when the opponents agree too (schedule and scorecard name the
+  // opponent the same way once the "MTCA " prefix is stripped).
+  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const playedMatches = matches.filter(isPlayedMatch);
+  const matchesPerDate = new Map<string, number>();
+  for (const m of playedMatches) {
+    if (m.date) matchesPerDate.set(m.date, (matchesPerDate.get(m.date) ?? 0) + 1);
+  }
+  for (const match of playedMatches) {
+    if (playedIds.has(match.id)) continue;
+    const date = match.date;
+    const stoodOutHere = date !== null && stoodOutLines.some((l) =>
+      l.date === date
+      && ((matchesPerDate.get(date) ?? 0) <= 1
+        || normalize(l.opponent) === normalize(match.opponent)));
+    if (stoodOutHere) continue;
+    lines.push({
+      key: `unavailable-${match.id}`,
+      date: match.date,
+      opponent: match.opponent,
+      status: 'unavailable',
       summary: null,
     });
   }
