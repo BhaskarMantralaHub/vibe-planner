@@ -48,7 +48,7 @@ describe('computeChances', () => {
       [],
       [],
     );
-    expect(rows[0]!.name).toBe('Manigopal'); // fewer balls faced = due more
+    expect(rows[0]!.name).toBe('Manigopal'); // fewer balls faced ranks first
     expect(rows[0]).toMatchObject({ pct: 100, stoodOut: null, available: 1 });
   });
 
@@ -164,26 +164,6 @@ describe('review fixes', () => {
       [avail({ picked: true }), avail({ picked: true })],
     );
     expect(rows[0]).toMatchObject({ played: 1, available: 1, pct: 100, stoodOut: 0 });
-  });
-
-  it('due tag only below 100% / stood out > 0, capped at top 3', () => {
-    // Nobody owed anything: no tags at all.
-    const even = computeChances(
-      roster,
-      [bat(), bat({ player_id: 'p2' })],
-      [],
-      [],
-    );
-    expect(even.every((r) => !r.due)).toBe(true);
-
-    // One player owed: only they are tagged, not a full top 3.
-    const owed = computeChances(
-      roster,
-      [bat(), bat({ player_id: 'p2' })],
-      [],
-      [avail()],
-    );
-    expect(owed.filter((r) => r.due).map((r) => r.name)).toEqual(['Subbu']);
   });
 
   it('excludes unavailable-only and picked-absent-only voters', () => {

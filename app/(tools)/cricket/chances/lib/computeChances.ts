@@ -62,8 +62,6 @@ export interface PlayerChance {
   pct: number;
   /** Available in the poll but not picked. Null = season has no poll rows. */
   stoodOut: number | null;
-  /** Top-3 most due AND actually owed (below 100% or stood out). */
-  due: boolean;
   innings: number;
   didNotBat: number;
   ballsFaced: number;
@@ -79,8 +77,8 @@ function ballsFromOvers(overs: number): number {
 }
 
 /**
- * Ranked most-due first: lowest played÷available %, then more stood-out,
- * then fewer balls faced (the player who also barely batted is due more).
+ * Ranked lowest played % first: lowest played÷available %, then more stood-out,
+ * then fewer balls faced.
  *
  * Only roster players with an opportunity story are listed: played at
  * least once, or stood out at least once. Someone whose only poll rows say
@@ -156,7 +154,6 @@ export function computeChances(
       available,
       pct: available > 0 ? Math.round((played / available) * 100) : 100,
       stoodOut: trackingStarted ? e.stoodOut : null,
-      due: false, // set after sorting, below
       innings: e.inningsMatches.size,
       didNotBat: e.didNotBat,
       ballsFaced: e.ballsFaced,
@@ -170,13 +167,6 @@ export function computeChances(
     || a.ballsFaced - b.ballsFaced
     || a.name.localeCompare(b.name),
   );
-  // "Due a chance" is the top 3 of the ranking, but only when they are
-  // actually owed one. Before poll tracking (everyone at 100%) or in a
-  // season where rotation was even, tagging three players anyway would
-  // invent a grievance the numbers do not support.
-  out.forEach((r, i) => {
-    r.due = i < 3 && (r.pct < 100 || (r.stoodOut ?? 0) > 0);
-  });
   return out;
 }
 

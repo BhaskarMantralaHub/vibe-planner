@@ -20,12 +20,12 @@ import {
 } from '../lib/computeChances';
 
 /**
- * Chances — opportunity metrics ("Design D: Due a chance").
+ * Chances — opportunity metrics.
  *
- * A ranked list, most-due first, answering the captain's rotation question:
+ * A ranked list, lowest played % first, answering the captain's rotation question:
  * who keeps standing out while others play? The measure is played ÷
- * available (see computeChances); the bar and the top-3 highlight exist so
- * the answer is visible before a single number is read.
+ * available (see computeChances). Numbers only, no tags or highlights —
+ * the captain decides who is due.
  *
  * Data loading and season scoping deliberately mirror LeagueStatsView:
  * raw cricclubs rows filtered client-side by the selected season's
@@ -189,7 +189,6 @@ export default function ChancesView() {
     () => computeChances(roster, batting, bowling, availability),
     [roster, batting, bowling, availability],
   );
-  const dueCount = rows.filter((r) => r.due).length;
   // Scoped to the selected season, like the rows themselves — another
   // season's poll rows say nothing about this one's footer.
   const trackingStarted = availability.length > 0;
@@ -261,27 +260,24 @@ export default function ChancesView() {
         <EmptyState
           icon={<Hand size={32} />}
           title="No matches yet"
-          description="Once scorecards land for this season, everyone's chances show up here, most due first."
+          description="Once scorecards land for this season, everyone's chances show up here, lowest played % first."
         />
       ) : (
         <>
           <Text as="p" size="sm" color="muted" tabular className="pl-1">
             {matchCount} {matchCount === 1 ? 'match' : 'matches'} · {rows.length}{' '}
-            {rows.length === 1 ? 'player' : 'players'} · {dueCount} due a chance
+            {rows.length === 1 ? 'player' : 'players'}
           </Text>
 
           <ol className="flex flex-col gap-2">
             {rows.map((r, i) => {
-              const due = r.due;
               const expanded = expandedId === r.playerId;
               return (
                 <li
                   key={r.playerId}
                   className="rounded-[20px]"
                   style={{
-                    background: due
-                      ? 'color-mix(in srgb, var(--orange) 10%, var(--card))'
-                      : 'var(--card)',
+                    background: 'var(--card)',
                     boxShadow: 'var(--card-shadow)',
                   }}
                 >
@@ -298,34 +294,13 @@ export default function ChancesView() {
                   >
                     <span className="flex items-center gap-3">
                       <span
-                        className={
-                          'w-6 flex-shrink-0 text-center text-[15px] tabular-nums '
-                          + (due ? 'font-semibold text-[var(--text)]' : 'font-medium text-[var(--dim)]')
-                        }
+                        className="w-6 flex-shrink-0 text-center text-[15px] font-medium tabular-nums text-[var(--dim)]"
                       >
                         {i + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        {/* flex-wrap: a long name + the tag don't fit one
-                            line at 360px ("Venkata San…"); the tag drops
-                            below the name instead of clipping it. Short
-                            names stay on one line, so only due rows with
-                            long names grow. */}
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
-                            {r.name}
-                          </span>
-                          {due && (
-                            <span
-                              className="flex-shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none"
-                              style={{
-                                background: 'color-mix(in srgb, var(--orange) 18%, transparent)',
-                                color: 'var(--orange-text)',
-                              }}
-                            >
-                              Due a chance
-                            </span>
-                          )}
+                        <span className="block truncate text-[16px] font-semibold leading-snug text-[var(--text)]">
+                          {r.name}
                         </span>
                         {/* "Available 3 of 5 · Played 2 · Stood out 1" —
                             full labels, 0 shown too. At 13px that string
