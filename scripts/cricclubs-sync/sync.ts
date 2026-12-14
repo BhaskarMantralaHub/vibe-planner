@@ -21,6 +21,7 @@ import {
   makeServiceRoleClient,
   loadRoster,
   resolvePlayerId,
+  deleteStaleRenamedRows,
 } from './supabase.js';
 
 // ── Config ──────────────────────────────────────────────────────────────
@@ -739,6 +740,7 @@ const upsertInnings = async (
     }
 
     if (battingRows.length > 0) {
+      await deleteStaleRenamedRows(supabase, 'cricclubs_batting', 'batting_team', battingRows);
       const { error } = await supabase
         .from('cricclubs_batting')
         .upsert(battingRows, {
@@ -768,6 +770,7 @@ const upsertInnings = async (
     }));
 
     if (bowlingRows.length > 0) {
+      await deleteStaleRenamedRows(supabase, 'cricclubs_bowling', 'bowling_team', bowlingRows);
       const { error } = await supabase
         .from('cricclubs_bowling')
         .upsert(bowlingRows, {
