@@ -227,8 +227,16 @@ export async function loadRoster(supabase: SupabaseClient): Promise<Map<string, 
   }
   return map;
 }
+// CricClubs display names that differ from the roster name for the same
+// player (key: cricclubs name, value: roster name, both lowercased).
+// Keep in sync with scripts/cricclubs-sync/supabase.ts.
+const CRICCLUBS_NAME_ALIASES: Record<string, string> = {
+  'venkat radha krishna': 'venkat gudala (kittu)',
+  'naresh chowdari muthaluru': 'naresh muthaluru',
+};
 function resolvePlayerId(rawName: string, roster: Map<string, string>): string | null {
-  return roster.get(rawName.toLowerCase().trim()) ?? null;
+  const key = rawName.toLowerCase().trim();
+  return roster.get(key) ?? roster.get(CRICCLUBS_NAME_ALIASES[key] ?? '') ?? null;
 }
 
 // ── Upserts (ported from scripts/cricclubs-sync/sync.ts) ────────────────────
@@ -285,6 +293,43 @@ export async function upsertMatch(
     .upsert({ match_row_id: data.id, raw_html: rawHtml }, { onConflict: 'match_row_id' });
   if (htmlErr) throw new Error(`upsert match_html: ${htmlErr.message}`);
   return data.id as string;
+}
+
+// When a player's CricClubs name changes, re-syncing an old match would
+// insert a second row under the new name (the upsert key includes
+// cricclubs_name), double-counting stats. Remove the stale row for the
+// same player in the same innings before upserting the renamed one.
+// Keep in sync with scripts/cricclubs-sync/sync.ts.
+async function deleteStaleRenamedRows(
+  supabase: SupabaseClient,
+  table: 'cricclubs_batting' | 'cricclubs_bowling',
+  teamColumn: 'batting_team' | 'bowling_team',
+  rows: Array<{
+    match_row_id: string;
+    innings_number: number;
+    cricclubs_name: string;
+    player_id: string | null;
+  } & Record<string, unknown>>,
+): Promise<void> {
+  const aliasedNames = new Set<string>([
+    ...Object.keys(CRICCLUBS_NAME_ALIASES),
+    ...Object.values(CRICCLUBS_NAME_ALIASES),
+  ]);
+  for (const row of rows) {
+    if (!row.player_id) continue;
+    // Only players with known name variants can have stale rows; gating
+    // keeps ordinary syncs from issuing a delete per roster row.
+    if (!aliasedNames.has(row.cricclubs_name.trim().toLowerCase())) continue;
+    const { error } = await supabase
+      .from(table)
+      .delete()
+      .eq('match_row_id', row.match_row_id)
+      .eq('innings_number', row.innings_number)
+      .eq(teamColumn, row[teamColumn] as string)
+      .eq('player_id', row.player_id)
+      .neq('cricclubs_name', row.cricclubs_name);
+    if (error) throw new Error(`delete stale renamed ${table} row: ${error.message}`);
+  }
 }
 
 export async function upsertInnings(
@@ -353,6 +398,7 @@ export async function upsertInnings(
       });
     }
     if (battingRows.length) {
+      await deleteStaleRenamedRows(supabase, 'cricclubs_batting', 'batting_team', battingRows);
       const { error } = await supabase
         .from('cricclubs_batting')
         .upsert(battingRows, { onConflict: 'match_row_id,innings_number,batting_team,cricclubs_name' });
@@ -371,6 +417,7 @@ export async function upsertInnings(
       is_captain: b.is_captain,
     }));
     if (bowlingRows.length) {
+      await deleteStaleRenamedRows(supabase, 'cricclubs_bowling', 'bowling_team', bowlingRows);
       const { error } = await supabase
         .from('cricclubs_bowling')
         .upsert(bowlingRows, { onConflict: 'match_row_id,innings_number,bowling_team,cricclubs_name' });
