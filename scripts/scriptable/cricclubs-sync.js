@@ -555,8 +555,41 @@ async function loadRoster() {
   for (const r of rows) map.set(r.name.toLowerCase().trim(), r.id);
   return map;
 }
+// CricClubs display names that differ from the roster name for the same
+// player (key: cricclubs name, value: roster name, both lowercased).
+// Keep in sync with scripts/cricclubs-sync/supabase.ts and
+// supabase/functions/cricclubs-ingest/full-sync.ts. Without these,
+// exact-name matching leaves rows unlinked (Kittu) or creates
+// duplicates after a CricClubs rename (Naresh, Dec 2026).
+const CRICCLUBS_NAME_ALIASES = {
+  'venkat radha krishna': 'venkat gudala (kittu)',
+  'naresh chowdari muthaluru': 'naresh muthaluru',
+};
+const ALIASED_NAMES = new Set([
+  ...Object.keys(CRICCLUBS_NAME_ALIASES),
+  ...Object.values(CRICCLUBS_NAME_ALIASES),
+]);
 function resolvePlayerId(rawName, roster) {
-  return roster.get(rawName.toLowerCase().trim()) ?? null;
+  const key = rawName.toLowerCase().trim();
+  return roster.get(key) ?? roster.get(CRICCLUBS_NAME_ALIASES[key] ?? '') ?? null;
+}
+
+// When a player's CricClubs name changes, re-syncing an old match would
+// insert a second row under the new name (the upsert key includes
+// cricclubs_name), double-counting stats. Remove the stale row for the
+// same player in the same innings before upserting the renamed one.
+// Only runs for aliased players, so ordinary syncs issue no deletes.
+async function deleteStaleRenamedRows(table, teamColumn, rows) {
+  for (const row of rows) {
+    if (!row.player_id) continue;
+    if (!ALIASED_NAMES.has(row.cricclubs_name.toLowerCase().trim())) continue;
+    const q = `?match_row_id=eq.${row.match_row_id}` +
+      `&innings_number=eq.${row.innings_number}` +
+      `&${teamColumn}=eq.${encodeURIComponent(row[teamColumn])}` +
+      `&player_id=eq.${row.player_id}` +
+      `&cricclubs_name=neq.${encodeURIComponent(row.cricclubs_name)}`;
+    await supabase(table, { method: 'DELETE', query: q });
+  }
 }
 
 // Status guard helper: skip writes that would regress a completed match
@@ -679,6 +712,7 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       });
     }
     if (batRows.length) {
+      await deleteStaleRenamedRows('cricclubs_batting', 'batting_team', batRows);
       await supabase('cricclubs_batting', {
         method: 'POST',
         query: '?on_conflict=match_row_id,innings_number,batting_team,cricclubs_name',
@@ -700,6 +734,7 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       is_captain: b.is_captain,
     }));
     if (bowlRows.length) {
+      await deleteStaleRenamedRows('cricclubs_bowling', 'bowling_team', bowlRows);
       await supabase('cricclubs_bowling', {
         method: 'POST',
         query: '?on_conflict=match_row_id,innings_number,bowling_team,cricclubs_name',
