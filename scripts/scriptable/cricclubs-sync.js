@@ -386,6 +386,20 @@ const SCORECARD_PARSER = String.raw`
   function cells(tr) {
     return Array.from(tr.querySelectorAll('td, th')).map((c) => clean(c.textContent));
   }
+  // Stable CricClubs player id from the first viewPlayer link inside an
+  // element (batting name cell / bowling name cell / did-not-bat link).
+  // Names change; playerId does not, so resolution prefers this.
+  function playerIdFrom(el) {
+    if (!el) return null;
+    // Batting name cell also contains dismissal links (fielder/bowler)
+    // inside .scorecard-out-text — never take those as the batter's id.
+    const a = el.tagName === 'A' ? el
+      : Array.from(el.querySelectorAll('a[href*="viewPlayer.do"]'))
+          .find((x) => !x.closest('.scorecard-out-text'));
+    const href = a ? (a.getAttribute('href') || '') : '';
+    const m = href.match(/playerId=(\d+)/);
+    return m ? m[1] : null;
+  }
 
   // Teams from <title> — "<round label>: <team A> vs <team B> - <club name>".
   // The round label was only ever stripped for "League:" — a playoff
@@ -413,7 +427,8 @@ const SCORECARD_PARSER = String.raw`
   let inningsNumber = 1;
   let i = 0;
   while (i < tables.length) {
-    const tableRows = Array.from(tables[i].querySelectorAll('tr')).map(cells);
+    const tableTrs = Array.from(tables[i].querySelectorAll('tr'));
+    const tableRows = tableTrs.map(cells);
     const headerText = (tableRows[0] || []).join(' ');
 
     if (/\bR\b.*\bB\b.*\b4s\b.*\b6s\b.*\bSR\b/.test(headerText)) {
@@ -460,6 +475,7 @@ const SCORECARD_PARSER = String.raw`
           const isCaptain = /\*/.test(name);
           batting.push({
             raw_name: cleanName(name),
+            cricclubs_player_id: playerIdFrom(tableTrs[r].querySelectorAll('td, th')[0]),
             is_captain: isCaptain,
             is_wicketkeeper: isWk,
             dismissal,
@@ -479,8 +495,19 @@ const SCORECARD_PARSER = String.raw`
       if (dnbTable) {
         const txt = clean(dnbTable.textContent);
         if (/^Did not bat:/i.test(txt)) {
-          didNotBat = txt.replace(/^Did not bat:\s*/i, '')
-            .split(',').map((s) => s.trim()).filter(Boolean).map(cleanName);
+          const links = Array.from(dnbTable.querySelectorAll('a[href*="viewPlayer.do"]'));
+          didNotBat = links.map((a) => ({
+            raw_name: cleanName(a.textContent),
+            cricclubs_player_id: playerIdFrom(a),
+          })).filter((d) => d.raw_name);
+          // Keep any unlinked names the link list missed.
+          const linkedNames = new Set(didNotBat.map((d) => d.raw_name));
+          for (const s of txt.replace(/^Did not bat:\s*/i, '').split(',')) {
+            const name = cleanName(s.trim());
+            if (name && !linkedNames.has(name)) {
+              didNotBat.push({ raw_name: name, cricclubs_player_id: null });
+            }
+          }
           i += 1;
         }
       }
@@ -489,7 +516,8 @@ const SCORECARD_PARSER = String.raw`
       let bowling = [];
       const bowlTable = tables[i + 1];
       if (bowlTable) {
-        const bowlRows = Array.from(bowlTable.querySelectorAll('tr')).map(cells);
+        const bowlTrs = Array.from(bowlTable.querySelectorAll('tr'));
+        const bowlRows = bowlTrs.map(cells);
         const bowlHeader = (bowlRows[0] || []).join(' ');
         if (/Bowling/i.test(bowlHeader)) {
           for (let r = 1; r < bowlRows.length; r++) {
@@ -500,6 +528,7 @@ const SCORECARD_PARSER = String.raw`
             const isCaptain = /\*/.test(name);
             bowling.push({
               raw_name: cleanName(name),
+              cricclubs_player_id: playerIdFrom(bowlTrs[r].querySelectorAll('td, th')[1]),
               is_captain: isCaptain,
               overs: parseFloat(br[2]) || 0,
               maidens: Number(br[3]) || 0,
@@ -549,62 +578,103 @@ async function loadRoster() {
   // deleted_at column the other cricket_* tables use. Matches the Node/Edge
   // loadRoster (full-sync.ts) — filtering on deleted_at here 400s.
   const rows = await supabase('cricket_players', {
-    query: `?team_id=eq.${CONFIG.team_id}&is_active=eq.true&select=id,name`,
+    query: `?team_id=eq.${CONFIG.team_id}&is_active=eq.true&select=id,name,cricclub_id`,
   });
-  const map = new Map();
-  for (const r of rows) map.set(r.name.toLowerCase().trim(), r.id);
-  return map;
+  const byName = new Map();
+  const byCricclubId = new Map();
+  for (const r of rows) {
+    byName.set(r.name.toLowerCase().trim(), r.id);
+    if (r.cricclub_id) byCricclubId.set(String(r.cricclub_id).trim(), r.id);
+  }
+  return { byName, byCricclubId };
 }
-// CricClubs display names that differ from the roster name for the same
-// player (key: cricclubs name, value: roster name, both lowercased).
-// Keep in sync with scripts/cricclubs-sync/supabase.ts and
-// supabase/functions/cricclubs-ingest/full-sync.ts. Without these,
-// exact-name matching leaves rows unlinked (Kittu) or creates
-// duplicates after a CricClubs rename (Naresh, Dec 2026).
-const CRICCLUBS_NAME_ALIASES = {
-  'venkat radha krishna': 'venkat gudala (kittu)',
-  'naresh chowdari muthaluru': 'naresh muthaluru',
-};
-const ALIASED_NAMES = new Set([
-  ...Object.keys(CRICCLUBS_NAME_ALIASES),
-  ...Object.values(CRICCLUBS_NAME_ALIASES),
-]);
-function resolvePlayerId(rawName, roster) {
-  const key = rawName.toLowerCase().trim();
-  return roster.get(key) ?? roster.get(CRICCLUBS_NAME_ALIASES[key] ?? '') ?? null;
+// Fully dynamic resolution — no hardcoded name aliases. Resolve by
+// stable CricClubs playerId (players can rename anytime; cricclubs_name
+// is stored exactly as shown on CricClubs). Exact roster-name match is
+// only a fallback when the scorecard HTML has no playerId link.
+function resolvePlayerId(rawName, cricclubsPlayerId, roster) {
+  // playerId present = authoritative: unknown id means not our roster
+  // player, even if the name happens to match one.
+  if (cricclubsPlayerId) {
+    return roster.byCricclubId.get(String(cricclubsPlayerId)) ?? null;
+  }
+  return roster.byName.get(rawName.toLowerCase().trim()) ?? null;
 }
 
-// When a player's CricClubs name changes, re-syncing an old match would
-// insert a second row under the new name (the upsert key includes
-// cricclubs_name), double-counting stats. Remove the stale row for the
-// same player in the same innings before upserting the renamed one.
-// Only runs for aliased players, so ordinary syncs issue no deletes.
+// When a player's CricClubs name changes, re-syncing an old match inserts
+// a second row under the new name (the upsert key includes
+// cricclubs_name), double-counting stats. Called AFTER the upsert (so a
+// failed upsert never loses the old row): remove stale rows in the same
+// match/innings/team —
+//  - linked row whose player_id now arrives under a different name, or
+//  - unlinked row (our team only) whose name no longer appears on the
+//    scorecard at all (old name of a renamed player; guests still on the
+//    scorecard keep their name in the incoming set, so they are safe).
+// Read-first: one GET per innings, DELETE only rows actually stale.
 async function deleteStaleRenamedRows(table, teamColumn, rows) {
-  for (const row of rows) {
-    if (!row.player_id) continue;
-    if (!ALIASED_NAMES.has(row.cricclubs_name.toLowerCase().trim())) continue;
-    const q = `?match_row_id=eq.${row.match_row_id}` +
-      `&innings_number=eq.${row.innings_number}` +
-      `&${teamColumn}=eq.${encodeURIComponent(row[teamColumn])}` +
-      `&player_id=eq.${row.player_id}` +
-      `&cricclubs_name=neq.${encodeURIComponent(row.cricclubs_name)}`;
-    await supabase(table, { method: 'DELETE', query: q });
+  if (!rows.length) return;
+  const { match_row_id, innings_number } = rows[0];
+  const team = rows[0][teamColumn];
+  const existing = await supabase(table, {
+    query: `?match_row_id=eq.${match_row_id}` +
+      `&innings_number=eq.${innings_number}` +
+      `&${teamColumn}=eq.${encodeURIComponent(team)}` +
+      `&select=id,cricclubs_name,player_id`,
+  });
+  if (!existing?.length) return;
+  const incomingNames = new Set(rows.map((r) => r.cricclubs_name));
+  const incomingNameByPlayer = new Map(
+    rows.filter((r) => r.player_id).map((r) => [r.player_id, r.cricclubs_name]),
+  );
+  for (const ex of existing) {
+    const renamedLinked = ex.player_id
+      && incomingNameByPlayer.has(ex.player_id)
+      && incomingNameByPlayer.get(ex.player_id) !== ex.cricclubs_name;
+    const staleUnlinked = !ex.player_id
+      && team === MY_CRICCLUBS_NAME
+      && !incomingNames.has(ex.cricclubs_name);
+    if (renamedLinked || staleUnlinked) {
+      await supabase(table, { method: 'DELETE', query: `?id=eq.${ex.id}` });
+    }
   }
 }
 
 // Status guard helper: skip writes that would regress a completed match
 // to live (e.g. if cricclubs serves a stale partial scorecard).
-async function shouldSkipScorecard(matchId, force) {
-  if (force) return false;
+// Returns the existing match row id when the scorecard is already
+// ingested (caller may still run link repair), else null.
+async function ingestedMatchRowId(matchId) {
   const rows = await supabase('cricclubs_matches', {
     query: `?cricclubs_match_id=eq.${matchId}&team_id=eq.${CONFIG.team_id}&select=id`,
   });
-  if (!rows?.length) return false;
+  if (!rows?.length) return null;
   // Already has a row — check if batting rows exist (means innings ingested).
   const inn = await supabase('cricclubs_batting', {
     query: `?match_row_id=eq.${rows[0].id}&select=id&limit=1`,
   });
-  return Boolean(inn?.length);
+  return inn?.length ? rows[0].id : null;
+}
+
+// Normal (non-force) sync must still repair linking: if any of OUR rows
+// in an already-ingested match is unlinked (player renamed on CricClubs,
+// or synced before playerId resolution existed), re-ingesting that one
+// scorecard relinks by playerId and stale-cleanup removes duplicates.
+// Bounded: only matches already in the fetched list, and only those with
+// unlinked Sunrisers rows. Guest players not on the roster stay unlinked,
+// so their match re-checks each run (one extra fetch, logged).
+async function needsLinkRepair(matchRowId) {
+  const bat = await supabase('cricclubs_batting', {
+    query: `?match_row_id=eq.${matchRowId}` +
+      `&batting_team=eq.${encodeURIComponent(MY_CRICCLUBS_NAME)}` +
+      `&player_id=is.null&select=id&limit=1`,
+  });
+  if (bat?.length) return true;
+  const bowl = await supabase('cricclubs_bowling', {
+    query: `?match_row_id=eq.${matchRowId}` +
+      `&bowling_team=eq.${encodeURIComponent(MY_CRICCLUBS_NAME)}` +
+      `&player_id=is.null&select=id&limit=1`,
+  });
+  return Boolean(bowl?.length);
 }
 
 // Fills player_of_match from the Info tab while it's still NULL. Runs for
@@ -683,7 +753,7 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       innings_number: inn.innings_number,
       batting_team: inn.batting_team,
       cricclubs_name: b.raw_name,
-      player_id: resolvePlayerId(b.raw_name, roster),
+      player_id: resolvePlayerId(b.raw_name, b.cricclubs_player_id, roster),
       batting_position: idx + 1,
       runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes,
       strike_rate: b.strike_rate,
@@ -699,8 +769,8 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
         team_id: CONFIG.team_id,
         innings_number: inn.innings_number,
         batting_team: inn.batting_team,
-        cricclubs_name: dnb,
-        player_id: resolvePlayerId(dnb, roster),
+        cricclubs_name: dnb.raw_name,
+        player_id: resolvePlayerId(dnb.raw_name, dnb.cricclubs_player_id, roster),
         batting_position: null,
         runs: 0, balls: 0, fours: 0, sixes: 0,
         strike_rate: null,
@@ -712,13 +782,13 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       });
     }
     if (batRows.length) {
-      await deleteStaleRenamedRows('cricclubs_batting', 'batting_team', batRows);
       await supabase('cricclubs_batting', {
         method: 'POST',
         query: '?on_conflict=match_row_id,innings_number,batting_team,cricclubs_name',
         prefer: 'resolution=merge-duplicates',
         body: batRows,
       });
+      await deleteStaleRenamedRows('cricclubs_batting', 'batting_team', batRows);
       battingCount += batRows.length;
     }
 
@@ -728,19 +798,19 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       innings_number: inn.innings_number,
       bowling_team: inn.bowling_team,
       cricclubs_name: b.raw_name,
-      player_id: resolvePlayerId(b.raw_name, roster),
+      player_id: resolvePlayerId(b.raw_name, b.cricclubs_player_id, roster),
       overs: b.overs, maidens: b.maidens, dots: b.dots,
       runs: b.runs, wickets: b.wickets, economy: b.economy,
       is_captain: b.is_captain,
     }));
     if (bowlRows.length) {
-      await deleteStaleRenamedRows('cricclubs_bowling', 'bowling_team', bowlRows);
       await supabase('cricclubs_bowling', {
         method: 'POST',
         query: '?on_conflict=match_row_id,innings_number,bowling_team,cricclubs_name',
         prefer: 'resolution=merge-duplicates',
         body: bowlRows,
       });
+      await deleteStaleRenamedRows('cricclubs_bowling', 'bowling_team', bowlRows);
       bowlingCount += bowlRows.length;
     }
   }
@@ -1405,7 +1475,7 @@ try {
 
   // 6.2 — load roster once (used across all scorecards)
   const roster = await loadRoster();
-  log.push(`👥 Roster: ${roster.size} players`);
+  log.push(`👥 Roster: ${roster.byName.size} players`);
 
   // 6.3 — per-scorecard ingest with skip + retry
   let ingested = 0;
@@ -1420,9 +1490,13 @@ try {
     m.scorecard_url = scorecardUrl(m.cricclubs_match_id);
     const tag = `${m.team_a} vs ${m.team_b}`;
     try {
-      if (await shouldSkipScorecard(m.cricclubs_match_id, CONFIG.force_resync)) {
+      const existingRowId = CONFIG.force_resync
+        ? null
+        : await ingestedMatchRowId(m.cricclubs_match_id);
+      if (existingRowId && !(await needsLinkRepair(existingRowId))) {
         skipped += 1;
       } else {
+        if (existingRowId) log.push(`🔧 ${tag}: unlinked Sunrisers rows — repairing links`);
         const html = await withRetry(() => fetchHtml(scorecardUrl(m.cricclubs_match_id)), 2, 2500);
         const parsed = JSON.parse(await parseInWebView(html, SCORECARD_PARSER));
         const counts = await upsertScorecard(m, parsed, html, roster);
