@@ -571,6 +571,8 @@ const INFO_PARSER = String.raw`
 `;
 
 // ── 5. UPSERT HELPERS ────────────────────────────────────────────────────────
+const normalizeName = (n) => (n ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
 // Roster lookup so we can resolve player names to cricket_players.id for
 // batting/bowling rows (lets league-stats join correctly).
 async function loadRoster() {
@@ -582,23 +584,152 @@ async function loadRoster() {
   });
   const byName = new Map();
   const byCricclubId = new Map();
+  const nameById = new Map();
   for (const r of rows) {
-    byName.set(r.name.toLowerCase().trim(), r.id);
+    byName.set(normalizeName(r.name), r.id);
+    nameById.set(r.id, r.name);
     if (r.cricclub_id) byCricclubId.set(String(r.cricclub_id).trim(), r.id);
   }
-  return { byName, byCricclubId };
+  // latestMatchDateById: newest match_date each roster player appears
+  // in (preloaded from DB, advanced as scorecards process). Only a
+  // player's latest match may rename them, so an old scorecard that
+  // still shows an old name can never revert a rename or loop repair.
+  return { byName, byCricclubId, nameById, latestMatchDateById: new Map(),
+    idsWithCricclubId: new Set([...byCricclubId.values()]) };
 }
 // Fully dynamic resolution — no hardcoded name aliases. Resolve by
 // stable CricClubs playerId (players can rename anytime; cricclubs_name
 // is stored exactly as shown on CricClubs). Exact roster-name match is
 // only a fallback when the scorecard HTML has no playerId link.
-function resolvePlayerId(rawName, cricclubsPlayerId, roster) {
+function resolvePlayerId(rawName, cricclubsPlayerId, roster, team) {
   // playerId present = authoritative: unknown id means not our roster
   // player, even if the name happens to match one.
   if (cricclubsPlayerId) {
     return roster.byCricclubId.get(String(cricclubsPlayerId)) ?? null;
   }
-  return roster.byName.get(rawName.toLowerCase().trim()) ?? null;
+  // Name fallback only for our team: an opposition namesake must not
+  // link to a roster player (byName also carries historical names).
+  if (team !== MY_CRICCLUBS_NAME) return null;
+  return roster.byName.get(normalizeName(rawName)) ?? null;
+}
+
+// Sortable latest-match key: date, tie-broken by CricClubs match id so
+// same-date matches have one deterministic "latest".
+const latestKey = (matchDate, cricclubsMatchId) =>
+  `${matchDate}|${String(cricclubsMatchId ?? 0).padStart(12, '0')}`;
+
+// Preload each roster player's latest match_date from stored rows, so
+// rename/repair decisions key off the player's latest match only.
+async function loadLatestMatchDates(roster) {
+  const ambiguousHistKeys = new Set();
+  for (const [table, teamColumn] of [
+    ['cricclubs_batting', 'batting_team'],
+    ['cricclubs_bowling', 'bowling_team'],
+  ]) {
+    // Paginate: PostgREST caps rows per response, and a truncated
+    // preload could miss a player's latest match.
+    const rows = [];
+    for (let offset = 0; ; ) {
+      const page = await supabase(table, {
+        query: `?team_id=eq.${CONFIG.team_id}` +
+          `&${teamColumn}=eq.${encodeURIComponent(MY_CRICCLUBS_NAME)}` +
+          `&player_id=not.is.null&select=player_id,cricclubs_name,cricclubs_matches(match_date,cricclubs_match_id)` +
+          `&order=id.asc&limit=1000&offset=${offset}`,
+      });
+      if (!page?.length) break;
+      rows.push(...page);
+      offset += page.length;
+    }
+    for (const r of rows) {
+      // Seed run-local fallback aliases from stored linked names, so a
+      // row linked by name-fallback under a player's old name still
+      // links after the roster renames (next run would otherwise
+      // unlink it and loop repair). Current roster names win; a
+      // historical name shared by two players is dropped as ambiguous.
+      const histKey = normalizeName(r.cricclubs_name);
+      if (histKey && roster.nameById.has(r.player_id)
+        && !ambiguousHistKeys.has(histKey)) {
+        const existing = roster.byName.get(histKey);
+        if (!existing) roster.byName.set(histKey, r.player_id);
+        else if (existing !== r.player_id
+          && normalizeName(roster.nameById.get(existing)) !== histKey) {
+          // Shared by two players: drop and tombstone so a later row
+          // for either player cannot resurrect it.
+          roster.byName.delete(histKey);
+          ambiguousHistKeys.add(histKey);
+        }
+      }
+      const m = r.cricclubs_matches;
+      if (!m?.match_date || !roster.nameById.has(r.player_id)) continue;
+      const key = latestKey(m.match_date, m.cricclubs_match_id);
+      const prev = roster.latestMatchDateById.get(r.player_id);
+      if (!prev || key > prev) roster.latestMatchDateById.set(r.player_id, key);
+    }
+  }
+}
+
+// Roster display name stays in sync with CricClubs (no two names, no
+// confusion): when a scorecard row resolves by playerId ->
+// cricclub_id and the CricClubs name differs from cricket_players.name,
+// PATCH the roster name to the CricClubs name. Fully dynamic — no
+// hardcoded names/aliases. Only playerId-resolved roster players on
+// OUR team are renamed; name-fallback rows, guests, and opposition
+// never rename anyone. Only the player's latest match may rename
+// them. Manual admin edits to the roster name are overwritten on the
+// next sync that processes that player's latest scorecard — intended.
+// A failed rename is logged and skipped, never fails the match.
+// Returns [{ from, to }] / [{ error }] entries for logging.
+async function syncRosterNames(parsed, matchDate, cricclubsMatchId, roster) {
+  const renames = [];
+  const seen = new Set();
+  const entries = [];
+  for (const inn of parsed.innings) {
+    if (inn.batting_team === MY_CRICCLUBS_NAME) {
+      entries.push(...inn.batting, ...inn.did_not_bat);
+    }
+    if (inn.bowling_team === MY_CRICCLUBS_NAME) entries.push(...inn.bowling);
+  }
+  for (const e of entries) {
+    if (!e.cricclubs_player_id) continue;
+    const playerId = roster.byCricclubId.get(String(e.cricclubs_player_id));
+    if (!playerId || seen.has(playerId)) continue;
+    const cricclubsName = (e.raw_name ?? '').trim().replace(/\s+/g, ' ');
+    if (!cricclubsName) continue;
+    seen.add(playerId);
+    // Advance latest-match tracking even when names already match, so
+    // an older scorecard later in this run cannot revert anything.
+    const latest = roster.latestMatchDateById.get(playerId);
+    // Undated scorecard can't prove it's the player's latest — never
+    // let it rename when a dated latest is known.
+    if (!matchDate && latest) continue;
+    const key = matchDate ? latestKey(matchDate, cricclubsMatchId) : null;
+    if (key && latest && key < latest) continue;
+    if (key && (!latest || key > latest)) {
+      roster.latestMatchDateById.set(playerId, key);
+    }
+    const currentName = roster.nameById.get(playerId);
+    if (currentName === cricclubsName) continue;
+    try {
+      await supabase('cricket_players', {
+        method: 'PATCH',
+        query: `?id=eq.${playerId}&team_id=eq.${CONFIG.team_id}`,
+        body: { name: cricclubsName },
+      });
+    } catch (err) {
+      renames.push({ error: `${currentName} → ${cricclubsName}: ${err.message}` });
+      continue;
+    }
+    // Keep the old name in byName for this run only, so fallback rows
+    // still carrying it link instead of unlinking. Never overwrite a
+    // different player's fallback entry on a name collision.
+    const nameKey = normalizeName(cricclubsName);
+    if (!roster.byName.has(nameKey) || roster.byName.get(nameKey) === playerId) {
+      roster.byName.set(nameKey, playerId);
+    }
+    roster.nameById.set(playerId, cricclubsName);
+    renames.push({ from: currentName, to: cricclubsName });
+  }
+  return renames;
 }
 
 // When a player's CricClubs name changes, re-syncing an old match inserts
@@ -659,22 +790,39 @@ async function ingestedMatchRowId(matchId) {
 // in an already-ingested match is unlinked (player renamed on CricClubs,
 // or synced before playerId resolution existed), re-ingesting that one
 // scorecard relinks by playerId and stale-cleanup removes duplicates.
-// Bounded: only matches already in the fetched list, and only those with
-// unlinked Sunrisers rows. Guest players not on the roster stay unlinked,
-// so their match re-checks each run (one extra fetch, logged).
-async function needsLinkRepair(matchRowId) {
-  const bat = await supabase('cricclubs_batting', {
-    query: `?match_row_id=eq.${matchRowId}` +
-      `&batting_team=eq.${encodeURIComponent(MY_CRICCLUBS_NAME)}` +
-      `&player_id=is.null&select=id&limit=1`,
-  });
-  if (bat?.length) return true;
-  const bowl = await supabase('cricclubs_bowling', {
-    query: `?match_row_id=eq.${matchRowId}` +
-      `&bowling_team=eq.${encodeURIComponent(MY_CRICCLUBS_NAME)}` +
-      `&player_id=is.null&select=id&limit=1`,
-  });
-  return Boolean(bowl?.length);
+// Same for roster-name sync: if a linked row's cricclubs_name differs
+// from the roster name on the player's latest match, re-ingesting
+// propagates the rename (rename itself only happens via playerId in
+// syncRosterNames). Older rows keeping a stale name never trigger
+// repair. Bounded: only matches already in the fetched list. Guest
+// players not on the roster stay unlinked, so their match re-checks
+// each run (one extra fetch, logged).
+async function needsLinkRepair(matchRowId, matchDate, cricclubsMatchId, roster) {
+  for (const [table, teamColumn] of [
+    ['cricclubs_batting', 'batting_team'],
+    ['cricclubs_bowling', 'bowling_team'],
+  ]) {
+    const rows = await supabase(table, {
+      query: `?match_row_id=eq.${matchRowId}` +
+        `&${teamColumn}=eq.${encodeURIComponent(MY_CRICCLUBS_NAME)}` +
+        `&select=player_id,cricclubs_name`,
+    });
+    for (const r of rows ?? []) {
+      if (!r.player_id) return true;
+      // Normalized compare: a case-only difference does not trigger
+      // repair (stored rows can't prove playerId backing, so it could
+      // loop); casing still syncs whenever a scorecard processes.
+      // Name mismatch only triggers repair on the player's latest
+      // match; stale names on older rows are harmless (stats join by
+      // player_id) and must not loop repair or revert a rename.
+      const rosterName = roster.nameById.get(r.player_id);
+      const latest = roster.latestMatchDateById.get(r.player_id);
+      if (rosterName && roster.idsWithCricclubId.has(r.player_id) && matchDate && latest
+        && latestKey(matchDate, cricclubsMatchId) >= latest
+        && normalizeName(rosterName) !== normalizeName(r.cricclubs_name)) return true;
+    }
+  }
+  return false;
 }
 
 // Fills player_of_match from the Info tab while it's still NULL. Runs for
@@ -753,7 +901,7 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       innings_number: inn.innings_number,
       batting_team: inn.batting_team,
       cricclubs_name: b.raw_name,
-      player_id: resolvePlayerId(b.raw_name, b.cricclubs_player_id, roster),
+      player_id: resolvePlayerId(b.raw_name, b.cricclubs_player_id, roster, inn.batting_team),
       batting_position: idx + 1,
       runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes,
       strike_rate: b.strike_rate,
@@ -770,7 +918,7 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
         innings_number: inn.innings_number,
         batting_team: inn.batting_team,
         cricclubs_name: dnb.raw_name,
-        player_id: resolvePlayerId(dnb.raw_name, dnb.cricclubs_player_id, roster),
+        player_id: resolvePlayerId(dnb.raw_name, dnb.cricclubs_player_id, roster, inn.batting_team),
         batting_position: null,
         runs: 0, balls: 0, fours: 0, sixes: 0,
         strike_rate: null,
@@ -798,7 +946,7 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
       innings_number: inn.innings_number,
       bowling_team: inn.bowling_team,
       cricclubs_name: b.raw_name,
-      player_id: resolvePlayerId(b.raw_name, b.cricclubs_player_id, roster),
+      player_id: resolvePlayerId(b.raw_name, b.cricclubs_player_id, roster, inn.bowling_team),
       overs: b.overs, maidens: b.maidens, dots: b.dots,
       runs: b.runs, wickets: b.wickets, economy: b.economy,
       is_captain: b.is_captain,
@@ -815,7 +963,10 @@ async function upsertScorecard(listEntry, parsed, rawHtml, roster) {
     }
   }
 
-  return { battingCount, bowlingCount };
+  // 4. Roster names follow CricClubs names (playerId-resolved only).
+  const renames = await syncRosterNames(parsed, listEntry.match_date, listEntry.cricclubs_match_id, roster);
+
+  return { battingCount, bowlingCount, renames };
 }
 
 function extractLeagueName(leagueDivision) {
@@ -1475,7 +1626,8 @@ try {
 
   // 6.2 — load roster once (used across all scorecards)
   const roster = await loadRoster();
-  log.push(`👥 Roster: ${roster.byName.size} players`);
+  await loadLatestMatchDates(roster);
+  log.push(`👥 Roster: ${roster.nameById.size} players`);
 
   // 6.3 — per-scorecard ingest with skip + retry
   let ingested = 0;
@@ -1493,7 +1645,7 @@ try {
       const existingRowId = CONFIG.force_resync
         ? null
         : await ingestedMatchRowId(m.cricclubs_match_id);
-      if (existingRowId && !(await needsLinkRepair(existingRowId))) {
+      if (existingRowId && !(await needsLinkRepair(existingRowId, m.match_date, m.cricclubs_match_id, roster))) {
         skipped += 1;
       } else {
         if (existingRowId) log.push(`🔧 ${tag}: unlinked Sunrisers rows — repairing links`);
@@ -1501,6 +1653,7 @@ try {
         const parsed = JSON.parse(await parseInWebView(html, SCORECARD_PARSER));
         const counts = await upsertScorecard(m, parsed, html, roster);
         log.push(`✓ ${tag} (bat:${counts.battingCount} bowl:${counts.bowlingCount})`);
+        for (const r of counts.renames ?? []) log.push(r.error ? `⚠️ Roster rename failed: ${r.error}` : `✏️ Roster renamed: ${r.from} → ${r.to}`);
         ingested += 1;
       }
     } catch (e) {
