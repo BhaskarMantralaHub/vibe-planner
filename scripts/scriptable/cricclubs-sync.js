@@ -1715,7 +1715,7 @@ try {
   });
   log.push('💾 Log saved to cricclubs_sync_logs');
 } catch (e) {
-  console.warn(`sync log save failed: ${e.message}`);
+  console.warn(`sync log save failed: ${String(e.message ?? e)}`);
   log.push(`⚠️ Log save failed — ${String(e.message ?? e).slice(0, 60)}`);
 }
 
