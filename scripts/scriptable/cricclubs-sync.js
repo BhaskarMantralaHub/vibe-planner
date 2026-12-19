@@ -1526,6 +1526,13 @@ async function loadSeasonConfig() {
 const log = [];
 const startMs = Date.now();
 
+// Ingest counters live out here (not inside the try) so the end-of-run log
+// save below can still read them after a FATAL — null means the scorecard
+// loop was never reached, which is itself useful signal in the saved row.
+let ingested = null;
+let skipped = null;
+let failed = null;
+
 try {
   // Show mode in first log line
   if (FORCE_MODE) {
@@ -1630,9 +1637,10 @@ try {
   log.push(`👥 Roster: ${roster.nameById.size} players`);
 
   // 6.3 — per-scorecard ingest with skip + retry
-  let ingested = 0;
-  let skipped = 0;
-  let failed = 0;
+  // (counters declared at module scope above so the log save can read them)
+  ingested = 0;
+  skipped = 0;
+  failed = 0;
   for (const m of matches) {
     // Parser already returns ISO match_date + winner_team; fall back to the
     // result-text heuristic if cricclubs omitted the matchup/result headers.
@@ -1683,6 +1691,33 @@ try {
 
 const elapsedSec = Math.round((Date.now() - startMs) / 1000);
 log.push(`⏱  ${elapsedSec}s`);
+
+// ── 6.5. PERSIST RUN LOG ─────────────────────────────────────────────────────
+// The notification below is the only place this log used to exist, and iOS
+// truncates long notifications — the ✗ failure lines were exactly the part
+// that got cut, so a failed ingest was undiagnosable from the phone. Save
+// the full log to cricclubs_sync_logs every run (FATAL runs included) so it
+// can be read back from the database afterwards. This runs BEFORE the
+// notification is built so the notification itself reports whether the save
+// landed. Wrapped in its own try/catch: a logging failure must never break
+// the sync or swallow the notification — it just appends a warning line.
+try {
+  await supabase('cricclubs_sync_logs', {
+    method: 'POST',
+    body: {
+      team_id: CONFIG.team_id,
+      mode: CONFIG.force_resync ? 'force' : 'normal',
+      ingested,
+      skipped,
+      failed,
+      log: log.join('\n'),
+    },
+  });
+  log.push('💾 Log saved to cricclubs_sync_logs');
+} catch (e) {
+  console.warn(`sync log save failed: ${String(e.message ?? e)}`);
+  log.push(`⚠️ Log save failed — ${String(e.message ?? e).slice(0, 60)}`);
+}
 
 // ── 7. NOTIFY ────────────────────────────────────────────────────────────────
 const notif = new Notification();
