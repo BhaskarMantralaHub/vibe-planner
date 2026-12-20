@@ -8,6 +8,7 @@ import { Heart, MessageCircle, Ellipsis, Send, X, Pencil, Trash2 } from 'lucide-
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Drawer, DrawerHandle, DrawerTitle, DrawerBody } from '@/components/ui';
 import { extractTaggedIds } from '../lib/mentions';
+import { isVideoUrl } from '../lib/media';
 import { haptic } from '@/lib/haptics';
 
 
@@ -168,7 +169,11 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
       >
         {photos.map((url, i) => (
           <div key={i} className="w-screen h-full flex-shrink-0 snap-center flex items-center justify-center p-4">
-            <img src={url} alt="" className="max-w-full max-h-[80vh] object-contain rounded-lg" />
+            {isVideoUrl(url) ? (
+              <video src={url} controls playsInline preload="metadata" className="max-w-full max-h-[80vh] object-contain rounded-lg" />
+            ) : (
+              <img src={url} alt="" className="max-w-full max-h-[80vh] object-contain rounded-lg" />
+            )}
           </div>
         ))}
       </div>
@@ -731,12 +736,26 @@ export default function GalleryPostCard({
                     }
                   }}
                 >
-                  <img
-                    src={url}
-                    alt={post.caption ?? 'Gallery photo'}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                  />
+                  {isVideoUrl(url) ? (
+                    // Native controls own the taps on a video slide, so the
+                    // video swallows its clicks instead of letting the
+                    // slide's click-to-fullscreen handler fire mid-playback.
+                    <video
+                      src={url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-cover"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <img
+                      src={url}
+                      alt={post.caption ?? 'Gallery photo'}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
                 </div>
               ))}
             </div>

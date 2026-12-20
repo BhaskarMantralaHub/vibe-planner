@@ -16,6 +16,7 @@ import { Text } from '@/components/ui';
 import { toast } from 'sonner';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { compressPlayerImage } from '../lib/image';
+import { isVideoUrl } from '../lib/media';
 import { seasonRoster } from '../lib/season-roster';
 import { ROLE_META, colorAlpha } from '../lib/player-roles';
 
@@ -477,7 +478,13 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
                   if (!thumbUrl) return null;
                   return (
                     <div key={post.id} className="aspect-square rounded-xl overflow-hidden bg-[var(--surface)]">
-                      <img src={thumbUrl} alt={post.caption ?? 'Post'} className="h-full w-full object-cover" />
+                      {isVideoUrl(thumbUrl) ? (
+                        // No controls in the grid — preload="metadata" gives
+                        // us the first frame as the thumbnail.
+                        <video src={thumbUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                      ) : (
+                        <img src={thumbUrl} alt={post.caption ?? 'Post'} className="h-full w-full object-cover" />
+                      )}
                     </div>
                   );
                 })}
