@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { CricketPlayer } from '@/types/cricket';
-import { Mail, Badge as BadgeIcon, Copy, Pencil, Camera, X, Crown, ShieldCheck, Shirt } from 'lucide-react';
+import { Mail, Badge as BadgeIcon, Copy, Pencil, Camera, X, Crown, ShieldCheck, Shirt, Play } from 'lucide-react';
 import { MdSportsCricket } from 'react-icons/md';
 import { GiTennisBall } from 'react-icons/gi';
 import { PLAYER_ROLES, BATTING_STYLES, BOWLING_STYLES, SHIRT_SIZES } from '../lib/constants';
@@ -16,6 +16,7 @@ import { Text } from '@/components/ui';
 import { toast } from 'sonner';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { compressPlayerImage } from '../lib/image';
+import { isVideoUrl, videoPosterSrc } from '../lib/media';
 import { seasonRoster } from '../lib/season-roster';
 import { ROLE_META, colorAlpha } from '../lib/player-roles';
 
@@ -476,8 +477,20 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
                   const thumbUrl = post.photo_urls?.[0] ?? post.photo_url;
                   if (!thumbUrl) return null;
                   return (
-                    <div key={post.id} className="aspect-square rounded-xl overflow-hidden bg-[var(--surface)]">
-                      <img src={thumbUrl} alt={post.caption ?? 'Post'} className="h-full w-full object-cover" />
+                    <div key={post.id} className="relative aspect-square rounded-xl overflow-hidden bg-[var(--surface)]">
+                      {isVideoUrl(thumbUrl) ? (
+                        <>
+                          {/* No controls in the grid — the #t=0.1 fragment
+                              (videoPosterSrc) makes the browser paint the
+                              first frame as the thumbnail. */}
+                          <video src={videoPosterSrc(thumbUrl)} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <Play size={20} fill="white" className="text-white drop-shadow" />
+                          </span>
+                        </>
+                      ) : (
+                        <img src={thumbUrl} alt={post.caption ?? 'Post'} className="h-full w-full object-cover" />
+                      )}
                     </div>
                   );
                 })}

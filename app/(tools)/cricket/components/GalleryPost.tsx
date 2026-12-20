@@ -4,10 +4,11 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { useCricketStore } from '@/stores/cricket-store';
 import { useAuthStore } from '@/stores/auth-store';
 import type { GalleryPost as GalleryPostType, GalleryTag, GalleryComment, GalleryLike, CommentReaction, CricketPlayer } from '@/types/cricket';
-import { Heart, MessageCircle, Ellipsis, Send, X, Pencil, Trash2 } from 'lucide-react';
+import { Heart, MessageCircle, Ellipsis, Send, X, Pencil, Trash2, Maximize2 } from 'lucide-react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Drawer, DrawerHandle, DrawerTitle, DrawerBody } from '@/components/ui';
 import { extractTaggedIds } from '../lib/mentions';
+import { isVideoUrl, videoPosterSrc } from '../lib/media';
 import { haptic } from '@/lib/haptics';
 
 
@@ -139,6 +140,7 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const prevIndexRef = useRef(initialIndex);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ left: initialIndex * (scrollRef.current?.clientWidth ?? 0), behavior: 'instant' as ScrollBehavior });
@@ -147,7 +149,14 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el || !el.clientWidth) return;
-    setCurrentIndex(Math.round(el.scrollLeft / el.clientWidth));
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    // A video left playing on a slide we swiped away from keeps its audio
+    // running off-screen — pause everything in the viewer on a slide change.
+    if (idx !== prevIndexRef.current) {
+      prevIndexRef.current = idx;
+      el.querySelectorAll('video').forEach((v) => v.pause());
+    }
+    setCurrentIndex(idx);
   }, []);
 
   return (
@@ -168,7 +177,13 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
       >
         {photos.map((url, i) => (
           <div key={i} className="w-screen h-full flex-shrink-0 snap-center flex items-center justify-center p-4">
-            <img src={url} alt="" className="max-w-full max-h-[80vh] object-contain rounded-lg" />
+            {isVideoUrl(url) ? (
+              <video src={videoPosterSrc(url)} controls playsInline preload="metadata" className="max-w-full max-h-[80vh] object-contain rounded-lg">
+                Your browser can&apos;t play this video.
+              </video>
+            ) : (
+              <img src={url} alt="" className="max-w-full max-h-[80vh] object-contain rounded-lg" />
+            )}
           </div>
         ))}
       </div>
@@ -578,6 +593,7 @@ export default function GalleryPostCard({
   const [showDoubleTapHeart, setShowDoubleTapHeart] = useState(false);
   const lastTapTime = useRef(0);
   const carouselRef = useRef<HTMLDivElement>(null);
+  const prevPhotoRef = useRef(0);
   const [activePhoto, setActivePhoto] = useState(0);
   const [commentsParent] = useAutoAnimate();
 
@@ -717,7 +733,14 @@ export default function GalleryPostCard({
               onScroll={() => {
                 const el = carouselRef.current;
                 if (!el || !el.clientWidth) return;
-                setActivePhoto(Math.round(el.scrollLeft / el.clientWidth));
+                const idx = Math.round(el.scrollLeft / el.clientWidth);
+                // Pause videos on slides we swiped away from — their audio
+                // otherwise keeps playing off-screen.
+                if (idx !== prevPhotoRef.current) {
+                  prevPhotoRef.current = idx;
+                  el.querySelectorAll('video').forEach((v) => v.pause());
+                }
+                setActivePhoto(idx);
               }}
             >
               {photos.map((url, i) => (
@@ -731,12 +754,53 @@ export default function GalleryPostCard({
                     }
                   }}
                 >
-                  <img
-                    src={url}
-                    alt={post.caption ?? 'Gallery photo'}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                  />
+                  {isVideoUrl(url) ? (
+                    // Native controls own the taps on a video slide, so the
+                    // video swallows its clicks instead of letting the
+                    // slide's click-to-fullscreen / double-tap-to-like
+                    // handlers fire mid-playback. Fullscreen stays reachable
+                    // through the expand button below. object-contain (not
+                    // the photos' object-cover): a landscape match clip
+                    // cropped to the 4/5 frame would lose both ends of the
+                    // pitch.
+                    <>
+                      <video
+                        src={videoPosterSrc(url)}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-contain bg-black"
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        Your browser can&apos;t play this video.
+                      </video>
+                      <button
+                        aria-label="View video fullscreen"
+                        className="absolute top-3 left-3 p-2 rounded-full bg-black/60 text-white cursor-pointer z-10"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          // Pause the feed copy — the viewer mounts its own
+                          // <video> for the same URL, and the slide index
+                          // doesn't change, so pause-on-scroll can't fire.
+                          carouselRef.current?.querySelectorAll('video').forEach((v) => v.pause());
+                          setActivePhoto(i);
+                          prevPhotoRef.current = i;
+                          setFullscreen(true);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <Maximize2 size={16} />
+                      </button>
+                    </>
+                  ) : (
+                    <img
+                      src={url}
+                      alt={post.caption ?? 'Gallery photo'}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
                 </div>
               ))}
             </div>
