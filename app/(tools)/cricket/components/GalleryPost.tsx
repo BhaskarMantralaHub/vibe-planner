@@ -8,7 +8,7 @@ import { Heart, MessageCircle, Ellipsis, Send, X, Pencil, Trash2, Maximize2 } fr
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Drawer, DrawerHandle, DrawerTitle, DrawerBody } from '@/components/ui';
 import { extractTaggedIds } from '../lib/mentions';
-import { isVideoUrl, videoPosterSrc } from '../lib/media';
+import { isVideoUrl, videoPosterSrc, videoPosterUrl } from '../lib/media';
 import { haptic } from '@/lib/haptics';
 
 
@@ -178,7 +178,7 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
         {photos.map((url, i) => (
           <div key={i} className="w-screen h-full flex-shrink-0 snap-center flex items-center justify-center p-4">
             {isVideoUrl(url) ? (
-              <video src={videoPosterSrc(url)} controls playsInline preload="metadata" className="max-w-full max-h-[80vh] object-contain rounded-lg">
+              <video src={videoPosterSrc(url)} poster={videoPosterUrl(url) ?? undefined} controls playsInline preload="metadata" className="max-w-full max-h-[80vh] object-contain rounded-lg">
                 Your browser can&apos;t play this video.
               </video>
             ) : (
@@ -766,6 +766,7 @@ export default function GalleryPostCard({
                     <>
                       <video
                         src={videoPosterSrc(url)}
+                        poster={videoPosterUrl(url) ?? undefined}
                         controls
                         playsInline
                         preload="metadata"

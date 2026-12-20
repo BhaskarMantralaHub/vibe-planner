@@ -16,7 +16,7 @@ import { Text } from '@/components/ui';
 import { toast } from 'sonner';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { compressPlayerImage } from '../lib/image';
-import { isVideoUrl, videoPosterSrc } from '../lib/media';
+import { isVideoUrl, videoPosterSrc, videoPosterUrl } from '../lib/media';
 import { seasonRoster } from '../lib/season-roster';
 import { ROLE_META, colorAlpha } from '../lib/player-roles';
 
@@ -480,10 +480,11 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
                     <div key={post.id} className="relative aspect-square rounded-xl overflow-hidden bg-[var(--surface)]">
                       {isVideoUrl(thumbUrl) ? (
                         <>
-                          {/* No controls in the grid — the #t=0.1 fragment
-                              (videoPosterSrc) makes the browser paint the
-                              first frame as the thumbnail. */}
-                          <video src={videoPosterSrc(thumbUrl)} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                          {/* No controls in the grid — the uploaded poster
+                              JPEG (videoPosterUrl) is the thumbnail; the
+                              #t=0.1 fragment (videoPosterSrc) is only a
+                              fallback for videos with no poster file. */}
+                          <video src={videoPosterSrc(thumbUrl)} poster={videoPosterUrl(thumbUrl) ?? undefined} muted playsInline preload="metadata" className="h-full w-full object-cover" />
                           <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
                             <Play size={20} fill="white" className="text-white drop-shadow" />
                           </span>

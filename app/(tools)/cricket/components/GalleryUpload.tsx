@@ -9,7 +9,7 @@ import { ComposerModal } from '@/components/ui';
 import type { CricketPlayer } from '@/types/cricket';
 import { toast } from 'sonner';
 import { compressGalleryImage } from '../lib/image';
-import { isVideoFile, isSupportedVideoFile, videoExtensionForFile, videoContentTypeForFile, videoPosterSrc, MAX_VIDEO_SIZE_BYTES } from '../lib/media';
+import { isVideoFile, isSupportedVideoFile, videoExtensionForFile, videoContentTypeForFile, videoPosterSrc, videoPosterUrl, MAX_VIDEO_SIZE_BYTES } from '../lib/media';
 import { extractTaggedIds } from '../lib/mentions';
 
 import {
@@ -73,6 +73,61 @@ function MentionDropdown({ query, players, onSelect, onSelectAll, position }: {
       ))}
     </div>
   );
+}
+
+/* ── Video poster capture ──
+   iOS Safari won't reliably paint a video's first frame in the feed, so a
+   video post needs a real poster image. Capture a frame here, while the
+   picked file is still local: load it into an off-screen <video> via an
+   object URL (same-origin, so the canvas isn't tainted), seek a beat in,
+   and draw it to a canvas at the video's natural size. Best-effort by
+   design — every failure resolves null and the post goes ahead without a
+   poster; renderers fall back to the #t=0.1 fragment for poster-less
+   videos. Never rejects, never hangs (note the give-up timer). */
+function captureVideoPoster(file: File): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    let settled = false;
+    const done = (blob: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(objectUrl);
+      resolve(blob);
+    };
+    const timer = setTimeout(() => done(null), 10_000);
+    const draw = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { done(null); return; }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => done(blob), 'image/jpeg', 0.8);
+      } catch {
+        done(null);
+      }
+    };
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.addEventListener('error', () => done(null));
+    video.addEventListener('loadedmetadata', () => {
+      if (!video.videoWidth || !video.videoHeight) { done(null); return; }
+      // ~0.5s in, or 10% of the duration for very short clips — frame zero
+      // is often a black fade-in, and seeking to the very end can stall.
+      const target = Math.min(0.5, video.duration * 0.1);
+      if (Number.isFinite(target) && target > 0) {
+        video.addEventListener('seeked', draw, { once: true });
+        video.currentTime = target;
+      } else {
+        draw();
+      }
+    });
+    video.src = objectUrl;
+  });
 }
 
 export default function GalleryUpload({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -241,6 +296,25 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
         toast.error('Upload failed — check your connection and try again.');
         setUploading(false);
         return;
+      }
+      if (isVideo) {
+        // Best-effort poster: upload a captured JPEG frame next to the
+        // video under the videoPosterUrl naming convention, so feed
+        // thumbnails show a real image on iOS. Runs for draft-restored
+        // videos too — they reach this loop through the same files state.
+        // A poster failure must never fail the post.
+        try {
+          const posterBlob = await captureVideoPoster(file);
+          const posterPath = videoPosterUrl(path);
+          if (posterBlob && posterPath) {
+            const { error: posterError } = await supabase.storage.from('gallery-photos').upload(posterPath, posterBlob, {
+              contentType: 'image/jpeg',
+            });
+            if (posterError) console.warn('[gallery] poster upload failed:', posterError);
+          }
+        } catch (err) {
+          console.warn('[gallery] poster capture failed:', err);
+        }
       }
       const { data: urlData } = supabase.storage.from('gallery-photos').getPublicUrl(path);
       photoUrls.push(`${urlData.publicUrl}?t=${Date.now()}`);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isVideoUrl, isVideoFile, videoExtensionForFile, isSupportedVideoFile, videoContentTypeForFile, videoPosterSrc } from '@/app/(tools)/cricket/lib/media';
+import { isVideoUrl, isVideoFile, videoExtensionForFile, isSupportedVideoFile, videoContentTypeForFile, videoPosterSrc, videoPosterUrl } from '@/app/(tools)/cricket/lib/media';
 
 const file = (name: string, type: string) => ({ name, type }) as File;
 
@@ -61,6 +61,34 @@ describe('videoPosterSrc', () => {
 
   it('leaves a URL that already has a fragment alone', () => {
     expect(videoPosterSrc('https://x/p_0.mp4#t=2')).toBe('https://x/p_0.mp4#t=2');
+  });
+});
+
+describe('videoPosterUrl', () => {
+  it('swaps the video extension for _poster.jpg', () => {
+    expect(videoPosterUrl('https://x.supabase.co/storage/v1/object/public/gallery-photos/s/p_0.mp4')).toBe('https://x.supabase.co/storage/v1/object/public/gallery-photos/s/p_0_poster.jpg');
+    expect(videoPosterUrl('https://x/p_0.mov')).toBe('https://x/p_0_poster.jpg');
+    expect(videoPosterUrl('https://x/p_0.webm')).toBe('https://x/p_0_poster.jpg');
+    expect(videoPosterUrl('https://x/p_0.m4v')).toBe('https://x/p_0_poster.jpg');
+  });
+
+  it('drops the ?t= cache-buster and any fragment — the poster is a different object', () => {
+    expect(videoPosterUrl('https://x/p_0.mp4?t=1797211380851')).toBe('https://x/p_0_poster.jpg');
+    expect(videoPosterUrl('https://x/p_0.mp4?t=123#t=0.1')).toBe('https://x/p_0_poster.jpg');
+  });
+
+  it('is case-insensitive', () => {
+    expect(videoPosterUrl('https://x/P_0.MP4?t=1')).toBe('https://x/P_0_poster.jpg');
+  });
+
+  it('derives the poster path from a bare storage path (the upload side)', () => {
+    expect(videoPosterUrl('season-id/post-id_2.mov')).toBe('season-id/post-id_2_poster.jpg');
+  });
+
+  it('returns null for images and other non-video URLs', () => {
+    expect(videoPosterUrl('https://x/p_0.jpg?t=1')).toBeNull();
+    expect(videoPosterUrl('https://x/p_0.png')).toBeNull();
+    expect(videoPosterUrl('https://x/p_0.jpg?next=.mp4')).toBeNull();
   });
 });
 
