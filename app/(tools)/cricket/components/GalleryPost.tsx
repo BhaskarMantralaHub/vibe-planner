@@ -780,9 +780,15 @@ export default function GalleryPostCard({
                         className="absolute top-3 left-3 p-2 rounded-full bg-black/60 text-white cursor-pointer z-10"
                         onClick={(e) => {
                           e.stopPropagation();
+                          // Pause the feed copy — the viewer mounts its own
+                          // <video> for the same URL, and the slide index
+                          // doesn't change, so pause-on-scroll can't fire.
+                          carouselRef.current?.querySelectorAll('video').forEach((v) => v.pause());
                           setActivePhoto(i);
+                          prevPhotoRef.current = i;
                           setFullscreen(true);
                         }}
+                        onDoubleClick={(e) => e.stopPropagation()}
                       >
                         <Maximize2 size={16} />
                       </button>
