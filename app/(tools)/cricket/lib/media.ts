@@ -75,7 +75,26 @@ export function videoContentTypeForFile(file: File): string {
 
 /** src for a video that should show its first frame before it is played.
  *  preload="metadata" alone leaves iOS Safari showing a black rectangle
- *  until playback; a #t=0.1 media fragment makes it paint a frame. */
+ *  until playback; a #t=0.1 media fragment makes it paint a frame. This is
+ *  only a fallback — iOS Safari doesn't reliably honour it in the feed, so
+ *  surfaces also set a real poster image (videoPosterUrl below). */
 export function videoPosterSrc(url: string): string {
   return url.includes('#') ? url : `${url}#t=0.1`;
+}
+
+/** Poster image for a stored video, by naming convention: the uploader
+ *  writes a JPEG frame next to the video under the same storage path with
+ *  the video extension swapped for `_poster.jpg` (`.../abc_0.mp4` →
+ *  `.../abc_0_poster.jpg`). Works on a full URL or a bare storage path —
+ *  the upload side derives the poster's path with this same helper.
+ *  Query/fragment are dropped: the poster is a different object, so the
+ *  video's ?t= cache-buster doesn't belong on it (and the path embeds a
+ *  unique post id, so the poster never needs busting). Returns null for
+ *  non-video URLs. A video uploaded before posters existed simply has no
+ *  poster object — the <video> poster attribute ignores a 404, so those
+ *  posts degrade to the #t=0.1 fallback above, never a broken image. */
+export function videoPosterUrl(url: string): string | null {
+  if (!isVideoUrl(url)) return null;
+  const path = url.split(/[?#]/)[0];
+  return path.replace(/\.(mp4|mov|webm|m4v)$/i, '_poster.jpg');
 }
