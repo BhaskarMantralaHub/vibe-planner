@@ -209,6 +209,13 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
 
   const handlePost = async () => {
     if (files.length === 0 || !user || !selectedSeasonId) return;
+    // Re-validate at post time: the pick-time rules live in handleFileChange,
+    // but draft-restored files reach this state without passing through it.
+    const pickedVideos = files.filter(isVideoFile);
+    if (pickedVideos.length > 1 || pickedVideos.some((f) => !isSupportedVideoFile(f) || f.size > MAX_VIDEO_SIZE_BYTES)) {
+      toast.error('This post has a video that can\'t be posted — remove it and pick the video again.');
+      return;
+    }
     setUploading(true);
 
     const supabase = getSupabaseClient();
