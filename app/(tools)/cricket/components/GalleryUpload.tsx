@@ -4,12 +4,12 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useCricketStore } from '@/stores/cricket-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
-import { X, Camera, Send } from 'lucide-react';
+import { X, Camera, Send, Play } from 'lucide-react';
 import { ComposerModal } from '@/components/ui';
 import type { CricketPlayer } from '@/types/cricket';
 import { toast } from 'sonner';
 import { compressGalleryImage } from '../lib/image';
-import { isVideoFile, videoExtensionForFile, MAX_VIDEO_SIZE_BYTES } from '../lib/media';
+import { isVideoFile, isSupportedVideoFile, videoExtensionForFile, videoContentTypeForFile, videoPosterSrc, MAX_VIDEO_SIZE_BYTES } from '../lib/media';
 import { extractTaggedIds } from '../lib/mentions';
 
 import {
@@ -123,13 +123,21 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(e.target.files ?? []);
     if (selected.length === 0) return;
-    // Videos: at most one per post, and capped in size. They upload as-is
-    // (no compression path exists for them), so reject a bad pick here with
-    // a clear message instead of letting the upload fail later.
+    // Videos: at most one per post, capped in size, and only in formats the
+    // gallery can actually play. They upload as-is (no compression path
+    // exists for them), so reject a bad pick here with a clear message
+    // instead of letting the upload fail — or the post never play — later.
     let videoTaken = files.some(isVideoFile);
     const accepted: File[] = [];
     for (const f of selected) {
+      // Stop at the post's media cap inside the loop, so the one-video
+      // bookkeeping below only ever counts a file that was really added.
+      if (files.length + accepted.length >= MAX_PHOTOS) break;
       if (!isVideoFile(f)) { accepted.push(f); continue; }
+      if (!isSupportedVideoFile(f)) {
+        toast.error(`"${f.name}" is a video format that can't be posted — MP4, MOV, WebM or M4V work.`);
+        continue;
+      }
       if (f.size > MAX_VIDEO_SIZE_BYTES) {
         toast.error(`"${f.name}" is too large — videos can be up to ${Math.round(MAX_VIDEO_SIZE_BYTES / 1024 / 1024)} MB.`);
         continue;
@@ -139,10 +147,12 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
         continue;
       }
       videoTaken = true;
+      if (videoExtensionForFile(f) === 'webm') {
+        toast.info('Heads up: WebM videos won\'t play on iPhones — MP4 or MOV is safer for the team.');
+      }
       accepted.push(f);
     }
-    const remaining = MAX_PHOTOS - files.length;
-    const toAdd = accepted.slice(0, remaining);
+    const toAdd = accepted;
     const newPreviews = toAdd.map((f) => URL.createObjectURL(f));
     void saveDraftPhotos([...files, ...toAdd]);
     setFiles((prev) => [...prev, ...toAdd]);
@@ -217,10 +227,11 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
         ? `${selectedSeasonId}/${postId}_${i}.${videoExtensionForFile(file)}`
         : `${selectedSeasonId}/${postId}_${i}.jpg`;
       const { error } = await supabase.storage.from('gallery-photos').upload(path, body, {
-        contentType: isVideo ? (file.type || 'video/mp4') : 'image/jpeg',
+        contentType: isVideo ? videoContentTypeForFile(file) : 'image/jpeg',
       });
       if (error) {
         console.error('[gallery] upload failed:', error);
+        toast.error('Upload failed — check your connection and try again.');
         setUploading(false);
         return;
       }
@@ -343,13 +354,18 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
                 {previews.map((url, i) => (
                   <div key={i} className="relative flex-shrink-0 w-16 h-16 rounded-lg overflow-hidden">
                     {files[i] && isVideoFile(files[i]) ? (
-                      <video src={url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                      <>
+                        <video src={videoPosterSrc(url)} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                        <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <Play size={18} fill="white" className="text-white drop-shadow" />
+                        </span>
+                      </>
                     ) : (
                       <img src={url} alt="" className="w-full h-full object-cover" />
                     )}
                     <button
                       onClick={() => removeFile(i)}
-                      aria-label={`Remove photo ${i + 1}`}
+                      aria-label={files[i] && isVideoFile(files[i]) ? `Remove video ${i + 1}` : `Remove photo ${i + 1}`}
                       className="absolute top-0.5 right-0.5 h-5 w-5 flex items-center justify-center rounded-full bg-black/65 text-white cursor-pointer active:scale-90 transition-transform"
                     >
                       <X size={10} />

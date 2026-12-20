@@ -32,10 +32,50 @@ const MIME_TO_EXTENSION: Record<string, string> = {
   'video/x-m4v': 'm4v',
 };
 
+const EXTENSION_TO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  m4v: 'video/x-m4v',
+};
+
+function fileExtension(file: File): string | undefined {
+  return file.name.split('.').pop()?.toLowerCase();
+}
+
 /** Storage-path extension for an uploaded video: the file's own extension
- *  when it's one we render, else derived from its MIME type. */
+ *  when it's one we render, else derived from its MIME type. Only call for
+ *  files isSupportedVideoFile() accepted — anything else has no honest
+ *  extension to store under. */
 export function videoExtensionForFile(file: File): string {
-  const nameExt = file.name.split('.').pop()?.toLowerCase();
+  const nameExt = fileExtension(file);
   if (nameExt && VIDEO_EXTENSIONS.some((ext) => ext === `.${nameExt}`)) return nameExt;
   return MIME_TO_EXTENSION[file.type] ?? 'mp4';
+}
+
+/** True when a picked video is in a format browsers here can actually play.
+ *  The upload allowlist must match the render allowlist: an .mkv or .avi
+ *  stored under a fake .mp4 path (the old fallback) would post successfully
+ *  and then never play for anyone. */
+export function isSupportedVideoFile(file: File): boolean {
+  if (!isVideoFile(file)) return false;
+  const nameExt = fileExtension(file);
+  if (nameExt && VIDEO_EXTENSIONS.some((ext) => ext === `.${nameExt}`)) return true;
+  return file.type in MIME_TO_EXTENSION;
+}
+
+/** The content type to store a video under: the file's own MIME type when
+ *  it's one we know, else derived from its extension — a .mov picked with
+ *  an empty file.type must not be labelled video/mp4. */
+export function videoContentTypeForFile(file: File): string {
+  if (file.type in MIME_TO_EXTENSION) return file.type;
+  const nameExt = fileExtension(file);
+  return (nameExt && EXTENSION_TO_MIME[nameExt]) || 'video/mp4';
+}
+
+/** src for a video that should show its first frame before it is played.
+ *  preload="metadata" alone leaves iOS Safari showing a black rectangle
+ *  until playback; a #t=0.1 media fragment makes it paint a frame. */
+export function videoPosterSrc(url: string): string {
+  return url.includes('#') ? url : `${url}#t=0.1`;
 }

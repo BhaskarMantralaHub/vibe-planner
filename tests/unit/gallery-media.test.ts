@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isVideoUrl, isVideoFile, videoExtensionForFile } from '@/app/(tools)/cricket/lib/media';
+import { isVideoUrl, isVideoFile, videoExtensionForFile, isSupportedVideoFile, videoContentTypeForFile, videoPosterSrc } from '@/app/(tools)/cricket/lib/media';
 
 const file = (name: string, type: string) => ({ name, type }) as File;
 
@@ -20,6 +20,47 @@ describe('isVideoUrl', () => {
     expect(isVideoUrl('https://x/P_0.MP4?t=1')).toBe(true);
     expect(isVideoUrl('https://x/p_0.jpg')).toBe(false);
     expect(isVideoUrl('https://x/p_0.png')).toBe(false);
+  });
+
+  it('ignores fragments, and an extension in the query string does not count', () => {
+    expect(isVideoUrl('https://x/p_0.mp4#t=0.1')).toBe(true);
+    expect(isVideoUrl('https://x/p_0.jpg?next=.mp4')).toBe(false);
+  });
+});
+
+describe('isSupportedVideoFile', () => {
+  it('accepts the formats the gallery can play', () => {
+    expect(isSupportedVideoFile(file('clip.mp4', 'video/mp4'))).toBe(true);
+    expect(isSupportedVideoFile(file('clip.mov', ''))).toBe(true);
+    expect(isSupportedVideoFile(file('clip', 'video/webm'))).toBe(true);
+  });
+
+  it('rejects video formats no browser here can play', () => {
+    expect(isSupportedVideoFile(file('clip.mkv', 'video/x-matroska'))).toBe(false);
+    expect(isSupportedVideoFile(file('clip.avi', 'video/x-msvideo'))).toBe(false);
+    expect(isSupportedVideoFile(file('clip', 'video/3gpp'))).toBe(false);
+    expect(isSupportedVideoFile(file('photo.jpg', 'image/jpeg'))).toBe(false);
+  });
+});
+
+describe('videoContentTypeForFile', () => {
+  it('keeps a known MIME type', () => {
+    expect(videoContentTypeForFile(file('clip.mp4', 'video/mp4'))).toBe('video/mp4');
+  });
+
+  it('derives the type from the extension when MIME is empty — a .mov is not video/mp4', () => {
+    expect(videoContentTypeForFile(file('clip.mov', ''))).toBe('video/quicktime');
+    expect(videoContentTypeForFile(file('clip.webm', ''))).toBe('video/webm');
+  });
+});
+
+describe('videoPosterSrc', () => {
+  it('appends the first-frame fragment after the cache-buster query', () => {
+    expect(videoPosterSrc('https://x/p_0.mp4?t=123')).toBe('https://x/p_0.mp4?t=123#t=0.1');
+  });
+
+  it('leaves a URL that already has a fragment alone', () => {
+    expect(videoPosterSrc('https://x/p_0.mp4#t=2')).toBe('https://x/p_0.mp4#t=2');
   });
 });
 
