@@ -32,6 +32,7 @@ import {
   compareBowlingRows,
   compareCatchesRows,
 } from '../lib/computeStats';
+import { buildAwardNameIndex, countAwardsForScope } from '../lib/playerOfMatch';
 
 // ── Types matching the Supabase views & raw tables ────────────────────────
 
@@ -111,6 +112,8 @@ type MatchRow = {
    *  from a scraped scorecard back to a season. Never scope by date: MTCA
    *  issues a new league per season and dates shift. */
   cricclubs_league_id: number | null;
+  /** Raw cricclubs name from the scorecard Info tab. Null until synced. */
+  player_of_match: string | null;
 };
 
 type RosterRow = {
@@ -500,7 +503,7 @@ export default function LeagueStatsView() {
       supabase.from('cricclubs_bowling_season').select('*').eq('team_id', currentTeamId),
       supabase
         .from('cricclubs_matches')
-        .select('id, team_id, team_a, team_b, match_date, winner_team, league_name, division, cricclubs_league_id')
+        .select('id, team_id, team_a, team_b, match_date, winner_team, league_name, division, cricclubs_league_id, player_of_match')
         .eq('team_id', currentTeamId)
         .order('match_date', { ascending: true }),
       supabase
@@ -607,6 +610,23 @@ export default function LeagueStatsView() {
   const rosterNameById = useMemo(
     () => new Map(roster.map((r) => [r.id, r.name])),
     [roster],
+  );
+
+  /**
+   * Player of the Match, one count per roster player.
+   *
+   * The same map feeds every tab, so the number does not change when the
+   * reader moves from batting to bowling. A season with no league id counts
+   * nothing. Name resolution is the scorecard's exact trim-and-lower key,
+   * plus spellings a batting or bowling row has already linked.
+   */
+  const awardsByPlayer = useMemo(
+    () => countAwardsForScope(
+      matchesAll,
+      season ? { cricclubs_league_id: seasonLeagueId } : null,
+      buildAwardNameIndex(roster, [...battingMatchesAll, ...bowlingMatchesAll]),
+    ),
+    [matchesAll, season, seasonLeagueId, roster, battingMatchesAll, bowlingMatchesAll],
   );
 
   /**
@@ -913,6 +933,7 @@ export default function LeagueStatsView() {
             viewMode={viewMode}
             photoUrlByPlayer={photoUrlByPlayer}
             matchesPlayedByPlayer={matchesPlayedByPlayer}
+            awardsByPlayer={awardsByPlayer}
             onPlayerTap={(id) => openPlayerSheet(id, 'batting')}
           />
         )}
@@ -924,6 +945,7 @@ export default function LeagueStatsView() {
             photoUrlByPlayer={photoUrlByPlayer}
             matchesPlayedByPlayer={matchesPlayedByPlayer}
             bestBowlingByPlayer={bestBowlingByPlayer}
+            awardsByPlayer={awardsByPlayer}
             onPlayerTap={(id) => openPlayerSheet(id, 'bowling')}
           />
         )}
@@ -935,6 +957,7 @@ export default function LeagueStatsView() {
               viewMode={viewMode}
               photoUrlByPlayer={photoUrlByPlayer}
               matchesPlayedByPlayer={matchesPlayedByPlayer}
+              awardsByPlayer={awardsByPlayer}
               onPlayerTap={(id) => openPlayerSheet(id, 'allround')}
             />
             {allRound.length > 0 && <AllRoundFormulaCard />}
@@ -949,6 +972,7 @@ export default function LeagueStatsView() {
               photoUrlByPlayer={photoUrlByPlayer}
               matchesPlayedByPlayer={matchesPlayedByPlayer}
               catchesByPlayer={catchesByPlayer}
+              awardsByPlayer={awardsByPlayer}
               onPlayerTap={(id) => openPlayerSheet(id, 'catches')}
             />
             <CatchesRulesCard />
@@ -1208,12 +1232,13 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const detail = (...parts: Array<string | null>) => parts.filter(Boolean).join(' · ');
 
 function BattingTabBody({
-  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, onPlayerTap,
+  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, awardsByPlayer, onPlayerTap,
 }: {
   rows: BattingSeasonRow[];
   viewMode: ViewMode;
   photoUrlByPlayer: Map<string, string | null>;
   matchesPlayedByPlayer: Map<string, number>;
+  awardsByPlayer: Map<string, number>;
   onPlayerTap: (playerId: string) => void;
 }) {
   if (rows.length === 0) {
@@ -1234,6 +1259,7 @@ function BattingTabBody({
       <LeaderboardTable
         rows={sorted}
         defaultSortKey="runs"
+        awardsByPlayer={awardsByPlayer}
         getPlayer={(r) => ({
           id: r.player_id,
           name: r.player_name,
@@ -1248,6 +1274,7 @@ function BattingTabBody({
   return (
     <LeaderboardList
       unit={['run', 'runs']}
+      awardsByPlayer={awardsByPlayer}
       onPlayerTap={onPlayerTap}
       entries={sorted.map((r) => ({
         id: r.player_id,
@@ -1266,13 +1293,14 @@ function BattingTabBody({
 }
 
 function BowlingTabBody({
-  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, bestBowlingByPlayer, onPlayerTap,
+  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, bestBowlingByPlayer, awardsByPlayer, onPlayerTap,
 }: {
   rows: BowlingSeasonRow[];
   viewMode: ViewMode;
   photoUrlByPlayer: Map<string, string | null>;
   matchesPlayedByPlayer: Map<string, number>;
   bestBowlingByPlayer: Map<string, { wickets: number; runs: number; display: string }>;
+  awardsByPlayer: Map<string, number>;
   onPlayerTap: (playerId: string) => void;
 }) {
   if (rows.length === 0) {
@@ -1292,6 +1320,7 @@ function BowlingTabBody({
       <LeaderboardTable
         rows={sorted}
         defaultSortKey="wkts"
+        awardsByPlayer={awardsByPlayer}
         getPlayer={(r) => ({
           id: r.player_id,
           name: r.player_name,
@@ -1306,6 +1335,7 @@ function BowlingTabBody({
   return (
     <LeaderboardList
       unit={['wicket', 'wickets']}
+      awardsByPlayer={awardsByPlayer}
       onPlayerTap={onPlayerTap}
       entries={sorted.map((r) => {
         const best = r.player_id ? bestBowlingByPlayer.get(r.player_id) : undefined;
@@ -1328,12 +1358,13 @@ function BowlingTabBody({
 }
 
 function AllRoundTabBody({
-  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, onPlayerTap,
+  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, awardsByPlayer, onPlayerTap,
 }: {
   rows: AllRoundRow[];
   viewMode: ViewMode;
   photoUrlByPlayer: Map<string, string | null>;
   matchesPlayedByPlayer: Map<string, number>;
+  awardsByPlayer: Map<string, number>;
   onPlayerTap: (playerId: string) => void;
 }) {
   if (rows.length === 0) {
@@ -1350,6 +1381,7 @@ function AllRoundTabBody({
       <LeaderboardTable
         rows={rows}
         defaultSortKey="score"
+        awardsByPlayer={awardsByPlayer}
         getPlayer={(r) => ({
           id: r.player_id,
           name: r.player_name,
@@ -1364,6 +1396,7 @@ function AllRoundTabBody({
   return (
     <LeaderboardList
       unit={['point', 'points']}
+      awardsByPlayer={awardsByPlayer}
       onPlayerTap={onPlayerTap}
       entries={rows.map((r) => ({
         id: r.player_id,
@@ -1378,13 +1411,14 @@ function AllRoundTabBody({
 }
 
 function CatchesTabBody({
-  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, catchesByPlayer, onPlayerTap,
+  rows, viewMode, photoUrlByPlayer, matchesPlayedByPlayer, catchesByPlayer, awardsByPlayer, onPlayerTap,
 }: {
   rows: CatchesRow[];
   viewMode: ViewMode;
   photoUrlByPlayer: Map<string, string | null>;
   matchesPlayedByPlayer: Map<string, number>;
   catchesByPlayer: Map<string, Map<string, number>>;
+  awardsByPlayer: Map<string, number>;
   onPlayerTap: (playerId: string) => void;
 }) {
   if (rows.length === 0) {
@@ -1403,6 +1437,7 @@ function CatchesTabBody({
       <LeaderboardTable
         rows={sorted}
         defaultSortKey="ct"
+        awardsByPlayer={awardsByPlayer}
         getPlayer={(r) => ({
           id: r.player_id,
           name: r.player_name,
@@ -1417,6 +1452,7 @@ function CatchesTabBody({
   return (
     <LeaderboardList
       unit={['catch', 'catches']}
+      awardsByPlayer={awardsByPlayer}
       onPlayerTap={onPlayerTap}
       entries={sorted.map((r) => {
         const perMatch = catchesByPlayer.get(r.player_id);

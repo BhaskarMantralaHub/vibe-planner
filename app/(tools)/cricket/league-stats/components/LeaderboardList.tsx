@@ -1,6 +1,7 @@
 'use client';
 
 import type { CSSProperties, JSX } from 'react';
+import AwardChip, { awardCount } from './AwardChip';
 import PlayerAvatar from './PlayerAvatar';
 
 export type LeaderboardEntry = {
@@ -25,11 +26,13 @@ export type LeaderboardEntry = {
  * The bar is decoration of the data, never a status colour.
  */
 export default function LeaderboardList({
-  entries, unit, onPlayerTap,
+  entries, unit, awardsByPlayer, onPlayerTap,
 }: {
   entries: LeaderboardEntry[];
   /** Unit under each figure, singular and plural: ['run', 'runs']. */
   unit: [string, string];
+  /** Player of the Match counts. Same map on every tab. Zero renders nothing. */
+  awardsByPlayer?: Map<string, number>;
   onPlayerTap: (playerId: string) => void;
 }): JSX.Element {
   const max = Math.max(...entries.map((e) => e.value), 0);
@@ -39,6 +42,12 @@ export default function LeaderboardList({
         const rank = i + 1;
         const pct = max > 0 ? Math.max((e.value / max) * 100, 0) : 0;
         const label = e.value === 1 ? unit[0] : unit[1];
+        const awards = awardCount(awardsByPlayer, e.id);
+        const awardLabel = awards === 1
+          ? '1 player of the match'
+          : awards > 1
+            ? `${awards} player of the match`
+            : '';
         const body = (
           <>
             <span
@@ -56,7 +65,10 @@ export default function LeaderboardList({
             </span>
             <PlayerAvatar name={e.name} photoUrl={e.photoUrl} size={40} className="relative" />
             <span className="relative flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[16px] font-semibold leading-snug text-[var(--text)]">{e.name}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate text-[16px] font-semibold leading-snug text-[var(--text)]">{e.name}</span>
+                <AwardChip count={awards} />
+              </span>
               <span className="truncate text-[13px] leading-snug text-[var(--muted)] tabular-nums">{e.detail}</span>
             </span>
             <span className="relative flex flex-shrink-0 flex-col items-end">
@@ -74,7 +86,12 @@ export default function LeaderboardList({
               <button
                 type="button"
                 onClick={() => onPlayerTap(e.id!)}
-                aria-label={`${rank}. ${e.name}, ${e.display} ${label}. ${e.detail}. Open player stats.`}
+                aria-label={[
+                  `${rank}. ${e.name}, ${e.display} ${label}.`,
+                  e.detail,
+                  awardLabel,
+                  'Open player stats.',
+                ].filter(Boolean).join(' ')}
                 className={`${rowClass} pressable-selection cursor-pointer active:bg-[var(--hover-bg)]`}
               >
                 {body}

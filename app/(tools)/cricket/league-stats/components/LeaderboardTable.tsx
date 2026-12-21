@@ -4,6 +4,7 @@ import type { JSX, ReactNode } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import PlayerAvatar from './PlayerAvatar';
+import AwardChip, { awardCount } from './AwardChip';
 
 /* ── LeaderboardTable ──────────────────────────────────────────────────────
  *
@@ -41,6 +42,8 @@ export type LeaderboardTableProps<Row> = {
   columns: TableColumn<Row>[];
   /* Identity accessor — keeps the table generic across the four tab shapes. */
   getPlayer: (row: Row) => { id: string | null; name: string; photoUrl?: string | null };
+  /** Player of the Match counts. Same map on every tab. Zero renders nothing. */
+  awardsByPlayer?: Map<string, number>;
   defaultSortKey: string;
   onPlayerTap: (playerId: string) => void;
 };
@@ -62,6 +65,7 @@ export default function LeaderboardTable<Row>({
   rows,
   columns,
   getPlayer,
+  awardsByPlayer,
   defaultSortKey,
   onPlayerTap,
 }: LeaderboardTableProps<Row>): JSX.Element {
@@ -240,6 +244,12 @@ export default function LeaderboardTable<Row>({
           <tbody>
             {sorted.map((row, i) => {
               const player = getPlayer(row);
+              const awards = awardCount(awardsByPlayer, player.id);
+              const awardLabel = awards === 1
+                ? '1 player of the match.'
+                : awards > 1
+                  ? `${awards} player of the match.`
+                  : '';
               // Rank follows the ACTIVE sort — sorting by Average makes the
               // best average #1. A rank pinned to season order would read as
               // "2, 1, 4, 3" down the column and look like a bug.
@@ -278,7 +288,9 @@ export default function LeaderboardTable<Row>({
                   role={tappable ? 'button' : undefined}
                   tabIndex={tappable ? 0 : undefined}
                   aria-label={
-                    tappable ? `Rank ${rank}, ${player.name}. Open detailed stats.` : undefined
+                    tappable
+                      ? ['Rank ' + rank + ', ' + player.name + '.', awardLabel, 'Open detailed stats.'].filter(Boolean).join(' ')
+                      : undefined
                   }
                   className={
                     'animate-table-row-in ' +
@@ -316,9 +328,10 @@ export default function LeaderboardTable<Row>({
                         {rank}
                       </span>
                       <PlayerAvatar name={player.name} photoUrl={player.photoUrl} size={24} />
-                      <span className="text-[13px] font-medium truncate min-w-0 text-[var(--text)]">
+                      <span className="min-w-0 truncate text-[13px] font-medium text-[var(--text)]">
                         {shortName(player.name)}
                       </span>
+                      <AwardChip count={awards} />
                     </div>
                   </td>
                   {columns.map((col, colIdx) => {
