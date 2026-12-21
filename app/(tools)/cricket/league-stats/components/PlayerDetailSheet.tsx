@@ -75,6 +75,11 @@ export type PlayerDetailSheetProps = {
   /** Label of the season currently in force, shown above the stat tiles so a
    *  reader is never in doubt which period the big numbers describe. */
   scopeLabel?: string | null;
+  /**
+   * Matches this player was named Player of the Match, in the same scope as
+   * the amber count on the leaderboard. Newest first. Empty hides the section.
+   */
+  awards?: { id: string; date: string | null; opponent: string }[];
 };
 
 // Ink for every discipline: the sheet follows the page's neutral rule, where
@@ -104,7 +109,7 @@ type Entry = { match_row_id: string; date: string | null; opponent: string; bat?
 export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.Element | null {
   const {
     open, onClose, context, player, battingInnings, bowlingInnings,
-    catchesByMatch, runoutsByMatch, matchLookup, history, scopeLabel,
+    catchesByMatch, runoutsByMatch, matchLookup, history, scopeLabel, awards = [],
   } = props;
   const accent = ACCENT[context];
 
@@ -201,6 +206,35 @@ export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.El
           )}
           <SummaryStrip context={context} summary={player.summary} accent={accent} />
         </div>
+
+        {awards.length > 0 && (
+          <div className="animate-card-rise" style={{ animationDelay: '40ms' }}>
+            <Section
+              icon={<Trophy className="h-4 w-4" style={{ color: 'var(--orange)' }} />}
+              title="Player of the Match"
+            >
+              <ul
+                className="overflow-hidden rounded-xl"
+                style={{ background: 'var(--card)', border: '1px solid var(--border)' }}
+              >
+                {awards.map((award, index) => (
+                  <li
+                    key={award.id}
+                    className="flex items-baseline gap-2 px-3 py-2"
+                    style={index > 0 ? { borderTop: '1px solid var(--border)' } : undefined}
+                  >
+                    <Text as="span" size="xs" color="muted" tabular className="w-14 flex-shrink-0">
+                      {formatMatchDate(award.date)}
+                    </Text>
+                    <Text as="span" size="sm" weight="medium" className="min-w-0 truncate">
+                      vs {shortenOpponent(award.opponent) || 'Unknown'}
+                    </Text>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          </div>
+        )}
 
         <div className="animate-card-rise" style={{ animationDelay: '80ms' }}>
           <Section icon={<TrendingUp className="h-4 w-4" style={{ color: accent }} />} title="Recent Form">

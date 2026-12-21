@@ -32,7 +32,7 @@ import {
   compareBowlingRows,
   compareCatchesRows,
 } from '../lib/computeStats';
-import { buildAwardNameIndex, countAwardsForScope } from '../lib/playerOfMatch';
+import { buildAwardNameIndex, listAwardsForScope } from '../lib/playerOfMatch';
 
 // ── Types matching the Supabase views & raw tables ────────────────────────
 
@@ -620,14 +620,20 @@ export default function LeagueStatsView() {
    * nothing. Name resolution is the scorecard's exact trim-and-lower key,
    * plus spellings a batting or bowling row has already linked.
    */
-  const awardsByPlayer = useMemo(
-    () => countAwardsForScope(
+  const awardsByPlayerDetail = useMemo(
+    () => listAwardsForScope(
       matchesAll,
       season ? { cricclubs_league_id: seasonLeagueId } : null,
       buildAwardNameIndex(roster, [...battingMatchesAll, ...bowlingMatchesAll]),
+      cricclubsTeamName,
     ),
-    [matchesAll, season, seasonLeagueId, roster, battingMatchesAll, bowlingMatchesAll],
+    [matchesAll, season, seasonLeagueId, roster, battingMatchesAll, bowlingMatchesAll, cricclubsTeamName],
   );
+  const awardsByPlayer = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const [playerId, list] of awardsByPlayerDetail) counts.set(playerId, list.length);
+    return counts;
+  }, [awardsByPlayerDetail]);
 
   /**
    * Batting/bowling aggregates for the scope in force.
@@ -998,6 +1004,7 @@ export default function LeagueStatsView() {
         matchLookup={matchLookup}
         history={sheetHistory}
         scopeLabel={scopeLabel}
+        awards={awardsByPlayerDetail.get(sheetPlayer.player_id) ?? []}
       />
     )}
   </>

@@ -93,6 +93,7 @@ describe('PlayerDetailSheet — innings counts per tab', () => {
     // The bug produced "1" here, borrowed from the single batting innings.
     expect(tileValue('Inns')).toBe('7');
     expect(tileValue('Wkts')).toBe('3');
+    expect(screen.queryByText('Player of the Match')).toBeNull();
   });
 
   it('Batting tab still shows batting innings', () => {
@@ -107,6 +108,29 @@ describe('PlayerDetailSheet — innings counts per tab', () => {
     // tile beside all three is APPEARANCES.
     expect(tileValue('Mat')).toBe('7');
     expect(screen.queryByText('Inns')).toBeNull();
+  });
+
+  it('lists the matches behind a Player of the Match count, and stays quiet at zero', () => {
+    render(
+      <PlayerDetailSheet
+        open
+        onClose={vi.fn()}
+        context="batting"
+        player={{ player_id: 'p1', name: 'Akash Prasun', summary: { runs: 69, batting_innings: 4 } }}
+        battingInnings={[bat('m1', 10)]}
+        bowlingInnings={[]}
+        matchLookup={matchLookup}
+        scopeLabel="Fall 2026"
+        awards={[
+          { id: 'a2', date: '2026-12-19', opponent: 'MTCA Smashers XI' },
+          { id: 'a1', date: '2026-10-31', opponent: 'MTCA Dhurandhars' },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Player of the Match')).toBeTruthy();
+    expect(screen.getByText('vs Smashers XI')).toBeTruthy();
+    expect(screen.getByText('vs Dhurandhars')).toBeTruthy();
+    expect(screen.getByText('Dec 19')).toBeTruthy();
   });
 
   it('the two counts stay independent — a bowler who never batted still shows spells', () => {

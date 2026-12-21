@@ -3,6 +3,7 @@ import {
   buildAwardNameIndex,
   countAwardsForScope,
   countPlayerOfMatch,
+  listAwardsForScope,
 } from '@/app/(tools)/cricket/league-stats/lib/playerOfMatch';
 
 const roster = [
@@ -20,7 +21,10 @@ const match = (
   id: string,
   league: number | null,
   potm: string | null,
-) => ({ id, cricclubs_league_id: league, player_of_match: potm });
+  extra: { match_date?: string; team_a?: string; team_b?: string } = {},
+) => ({ id, cricclubs_league_id: league, player_of_match: potm, ...extra });
+
+const US = 'MTCA Sunrisers Manteca';
 
 describe('countPlayerOfMatch', () => {
   it('counts a roster name regardless of case and surrounding space', () => {
@@ -98,5 +102,32 @@ describe('countAwardsForScope', () => {
     const counts = countAwardsForScope(matches, null, index);
     expect(counts.get('bhaskar')).toBe(3);
     expect(counts.get('venkat-s')).toBe(1);
+  });
+});
+
+describe('listAwardsForScope', () => {
+  const matches = [
+    match('older', 87, 'Bhaskar Baachi', {
+      match_date: '2026-06-01', team_a: US, team_b: 'MTCA Dhurandhars',
+    }),
+    match('newer', 87, 'Bhaskar Baachi', {
+      match_date: '2026-09-20', team_a: 'MTCA Smashers XI', team_b: US,
+    }),
+    match('fall', 91, 'Bhaskar Baachi', {
+      match_date: '2026-10-11', team_a: US, team_b: 'MTCA Power Stars',
+    }),
+  ];
+
+  it('names the other side and lists the selected season newest first', () => {
+    const lists = listAwardsForScope(matches, { cricclubs_league_id: 87 }, index, US);
+    expect(lists.get('bhaskar')).toEqual([
+      { id: 'newer', date: '2026-09-20', opponent: 'MTCA Smashers XI' },
+      { id: 'older', date: '2026-06-01', opponent: 'MTCA Dhurandhars' },
+    ]);
+  });
+
+  it('returns no matches for a season with no league id', () => {
+    const lists = listAwardsForScope(matches, { cricclubs_league_id: null }, index, US);
+    expect(lists.size).toBe(0);
   });
 });

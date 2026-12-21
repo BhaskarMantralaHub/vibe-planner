@@ -60,6 +60,22 @@ export function countPlayerOfMatch(
   return counts;
 }
 
+export type AwardedMatch = {
+  id: string;
+  date: string | null;
+  /** The side that is not us. */
+  opponent: string;
+};
+
+type ScopedMatch = {
+  id: string;
+  cricclubs_league_id: number | null;
+  player_of_match: string | null;
+  match_date?: string | null;
+  team_a?: string;
+  team_b?: string;
+};
+
 /**
  * Same season rule as the rest of the page.
  *
@@ -67,16 +83,53 @@ export function countPlayerOfMatch(
  * A selected season whose league id is null → no matches, so zero awards.
  * A selected season with a league id → only matches in that league.
  */
+function matchesInScope<T extends { id: string; cricclubs_league_id: number | null }>(
+  matches: T[],
+  season: { cricclubs_league_id: number | null } | null,
+): T[] {
+  if (!season) return matches;
+  if (season.cricclubs_league_id == null) return [];
+  const ids = matchIdsForLeague(matches, season.cricclubs_league_id) ?? new Set<string>();
+  return matches.filter((match) => ids.has(match.id));
+}
+
 export function countAwardsForScope(
   matches: { id: string; cricclubs_league_id: number | null; player_of_match: string | null }[],
   season: { cricclubs_league_id: number | null } | null,
   nameToPlayerId: Map<string, string>,
 ): Map<string, number> {
-  if (!season) return countPlayerOfMatch(matches, nameToPlayerId);
-  if (season.cricclubs_league_id == null) return new Map();
-  const ids = matchIdsForLeague(matches, season.cricclubs_league_id) ?? new Set<string>();
-  return countPlayerOfMatch(
-    matches.filter((match) => ids.has(match.id)),
-    nameToPlayerId,
-  );
+  return countPlayerOfMatch(matchesInScope(matches, season), nameToPlayerId);
+}
+
+/**
+ * The matches behind the chip, newest first. Opponent is whichever side is
+ * not our cricclubs name, the same rule the player timeline uses.
+ */
+export function listAwardsForScope(
+  matches: ScopedMatch[],
+  season: { cricclubs_league_id: number | null } | null,
+  nameToPlayerId: Map<string, string>,
+  ourTeamName: string,
+): Map<string, AwardedMatch[]> {
+  const byPlayer = new Map<string, AwardedMatch[]>();
+  const seen = new Set<string>();
+  for (const match of matchesInScope(matches, season)) {
+    const raw = match.player_of_match;
+    if (!raw || !awardNameKey(raw)) continue;
+    const playerId = nameToPlayerId.get(awardNameKey(raw));
+    if (!playerId) continue;
+    const once = `${match.id}|${playerId}`;
+    if (seen.has(once)) continue;
+    seen.add(once);
+    const teamA = match.team_a ?? '';
+    const teamB = match.team_b ?? '';
+    const opponent = teamA === ourTeamName ? teamB : teamA;
+    const list = byPlayer.get(playerId) ?? [];
+    list.push({ id: match.id, date: match.match_date ?? null, opponent });
+    byPlayer.set(playerId, list);
+  }
+  for (const list of byPlayer.values()) {
+    list.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  }
+  return byPlayer;
 }
