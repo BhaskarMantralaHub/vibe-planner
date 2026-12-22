@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
-import { Drawer, DrawerHeader, DrawerTitle, DrawerBody } from '@/components/ui';
+import { Drawer, DrawerHandle, DrawerHeader, DrawerTitle, DrawerBody } from '@/components/ui';
 import { Bell } from 'lucide-react';
 
 function timeAgo(dateStr: string): string {
@@ -95,13 +95,17 @@ export default function NotificationBell() {
           the moment the list moved. The sheet has its own scroll container
           and stays up until it is dismissed or a notification is tapped. */}
       <Drawer open={open} onOpenChange={setOpen}>
+        <DrawerHandle />
         <DrawerHeader>
-          <DrawerTitle>Notifications</DrawerTitle>
           <div className="flex items-center justify-between">
-            <h4 className="text-[14px] font-bold text-[var(--text)]">Notifications</h4>
+            {/* The DrawerTitle IS the visible heading (not-sr-only overrides
+                the shared component's hidden default): a separate visible
+                <h4> alongside the sr-only title made screen readers announce
+                "Notifications" twice. */}
+            <DrawerTitle className="not-sr-only text-[14px] font-bold text-[var(--text)]">Notifications</DrawerTitle>
             {notifications.length > 0 && (
               <button onClick={handleClear}
-                className="text-[11px] font-semibold cursor-pointer" style={{ color: 'var(--red)' }}>
+                className="inline-flex min-h-11 items-center px-3 -mr-3 text-[11px] font-semibold cursor-pointer" style={{ color: 'var(--red)' }}>
                 Clear all
               </button>
             )}
