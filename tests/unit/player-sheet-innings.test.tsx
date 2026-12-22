@@ -76,13 +76,21 @@ function renderSheet(context: 'batting' | 'bowling' | 'allround') {
  * A stat tile renders <div>VALUE</div><div data-stat-label>LABEL</div>, so
  * the value is the label's PREVIOUS sibling. (`closest('div')` returns the
  * label's own element — the label is itself a div.)
+ *
+ * The tiles now render through RollingNumber: an sr-only plain copy of the
+ * value plus aria-hidden 0–9 digit strips that roll. The sr-only copy is
+ * the value of record (it is what a screen reader announces), so read
+ * that when present rather than the polluted textContent.
  */
 function tileValue(label: string): string {
   for (const node of screen.getAllByText(label, { selector: 'div' })) {
     // Only a stat tile's label; the same word can appear elsewhere in the sheet.
     if (!node.hasAttribute('data-stat-label')) continue;
     const value = node.previousElementSibling;
-    if (value) return value.textContent?.trim() ?? '';
+    if (value) {
+      const srOnly = value.querySelector('.sr-only');
+      return (srOnly?.textContent ?? value.textContent)?.trim() ?? '';
+    }
   }
   throw new Error(`no stat tile labelled "${label}"`);
 }

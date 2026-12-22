@@ -3,9 +3,11 @@ import {
   buildPlayerMatchLines,
   computeChances,
   countPlayedMatches,
+  rankMovement,
   type AvailabilityRow,
   type ChanceBattingRow,
   type ChanceBowlingRow,
+  type PlayerChance,
 } from '@/app/(tools)/cricket/chances/lib/computeChances';
 
 const roster = [
@@ -305,5 +307,30 @@ describe('review fixes', () => {
       { winner_team: null, result_text: null },
     ];
     expect(countPlayedMatches(matches)).toBe(2);
+  });
+});
+
+describe('rankMovement', () => {
+  const row = (playerId: string): PlayerChance => ({
+    playerId, name: playerId, played: 0, available: 0, pct: null,
+    stoodOut: null, innings: 0, didNotBat: 0, ballsFaced: 0, ballsBowled: 0,
+  });
+
+  it('reports only changed ranks, signed toward rank 1 as positive', () => {
+    const previous = [row('a'), row('b'), row('c')];
+    const current = [row('b'), row('a'), row('c')];
+    const movement = rankMovement(current, previous);
+    // b moved from index 1 to index 0 — toward the top (fewer chances): +1.
+    expect(movement.get('b')).toBe(1);
+    // a moved from index 0 to index 1 — away from the top (more chances): -1.
+    expect(movement.get('a')).toBe(-1);
+    // c unchanged — no entry, so no line renders.
+    expect(movement.has('c')).toBe(false);
+  });
+
+  it('omits players who were not ranked in the previous run', () => {
+    const movement = rankMovement([row('new'), row('a')], [row('a')]);
+    expect(movement.has('new')).toBe(false);
+    expect(movement.get('a')).toBe(-1);
   });
 });

@@ -459,6 +459,32 @@ code, pre, .font-mono {
   .animate-view-in { animation: none; }
 }
 
+/* Moments fullscreen viewer entrance — the tapped photo appears to GROW
+   into the viewer: the backdrop fades in while the media scales up from
+   just under full size. A true shared-element morph would need the View
+   Transitions API wired through the router (experimental in this Next
+   version, and this app is a static export), so this is the CSS
+   approximation: same direction of travel, no library, no config flag.
+   Fixed durations with an explicit reduced-motion removal, like
+   tactile-check: the viewer opening is state, the growth is feedback. */
+@keyframes viewer-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-viewer-in {
+  animation: viewer-in 200ms var(--ease-out) both;
+}
+@keyframes viewer-media-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+.animate-viewer-media-in {
+  animation: viewer-media-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-viewer-in, .animate-viewer-media-in { animation: none; }
+}
+
 /* Scoreboard digits — RollingNumber's 0-9 strips. Transform only, and nothing
    else ever sits on .roll-strip, so the shorthand cannot shadow a Tailwind
    transition (see .pressable). Token duration, so reduced motion snaps. */
@@ -551,6 +577,20 @@ code, pre, .font-mono {
 }
 @media (prefers-reduced-motion: reduce) {
   .lb-bar { animation: none; }
+}
+
+/* "Jump to me" flash on the Stats leaderboards — after the jump scrolls
+   the signed-in player's row into view, it tints briefly so the eye lands
+   on it. Applied as a DOM class by the jump handler (the row can be a
+   table <tr> or a list <li> depending on view mode). Table cells paint
+   their background inline, so the cell rule needs !important; the list
+   row's button is transparent, so the <li> tint shows through. The tint
+   is state, not motion — it stays under prefers-reduced-motion. */
+.jump-flash {
+  background: color-mix(in srgb, var(--cricket) 16%, transparent);
+}
+.jump-flash > td {
+  background: color-mix(in srgb, var(--cricket) 16%, var(--bg)) !important;
 }
 
 /* Page-bottom clearance for cricket pages — see --cricket-content-bottom. */

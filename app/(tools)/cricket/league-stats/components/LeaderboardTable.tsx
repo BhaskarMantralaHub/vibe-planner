@@ -263,6 +263,7 @@ export default function LeaderboardTable<Row>({
               return (
                 <tr
                   key={rowKey}
+                  data-player-row={player.id ?? undefined}
                   ref={(el) => {
                     // Registry the FLIP sort glide measures against. Keyed by
                     // player so a row keeps its ref across reorders.

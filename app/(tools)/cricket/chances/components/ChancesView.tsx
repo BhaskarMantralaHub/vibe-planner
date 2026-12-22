@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { Text, Skeleton, EmptyState } from '@/components/ui';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { ChevronDown, Hand } from 'lucide-react';
 import SeasonSelector from '../../components/SeasonSelector';
 import { matchIdsForLeague } from '../../league-stats/lib/seasonAggregates';
@@ -12,6 +13,8 @@ import {
   buildPlayerMatchLines,
   computeChances,
   countPlayedMatches,
+  isPlayedMatch,
+  rankMovement,
   type AvailabilityRow,
   type ChanceBattingRow,
   type ChanceBowlingRow,
@@ -222,10 +225,15 @@ export default function ChancesView() {
     () => computeChances(roster, batting, bowling, availability, seasonRosterIds),
     [roster, batting, bowling, availability, seasonRosterIds],
   );
+
   // Scoped to the selected season, like the rows themselves — another
   // season's poll rows say nothing about this one's footer.
   const trackingStarted = availability.length > 0;
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // Rows glide to their new positions when the ranking re-sorts (season
+  // switch, fresh scorecard) instead of snapping — same auto-animate the
+  // Moments feed uses; it honours prefers-reduced-motion itself.
+  const [listParent] = useAutoAnimate();
 
   // Opponent names for the expanded per-match lines. Cricclubs names our
   // team "MTCA <team name>" (same convention LeagueStatsView relies on);
@@ -252,6 +260,45 @@ export default function ChancesView() {
   );
   const linesFor = (playerId: string) =>
     buildPlayerMatchLines(playerId, matchInfos, batting, bowling, scheduleInfos, availability);
+
+  /* Ranking movement since the latest played match, for the plain-words
+   * line on each row ("Fewer chances than last match"). Recomputed by
+   * rerunning the same pure computation with the latest match taken out:
+   * its scorecard rows dropped, and its availability rows dropped via the
+   * schedule fixture on the same date against the same opponent (the join
+   * the per-match lines already use). Only RANK changes are reported —
+   * being absent never moves your own numbers, and a player whose rank is
+   * unchanged (or who wasn't ranked before) gets no line. Delta > 0 means
+   * the player moved TOWARD the top of the list (rank 1 = fewest chances),
+   * i.e. fewer chances than last match. */
+  const movement = useMemo(() => {
+    const played = matchInfos.filter(isPlayedMatch);
+    if (played.length < 2) return new Map<string, number>();
+    const latest = played.reduce((a, b) => ((a.date ?? '') >= (b.date ?? '') ? a : b));
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    let latestScheduleIds = new Set(
+      scheduleInfos
+        .filter((s) => s.date === latest.date && norm(s.opponent) === norm(latest.opponent))
+        .map((s) => s.id),
+    );
+    // Same fallback buildPlayerMatchLines uses: when the schedule's
+    // opponent string differs from the scorecard's ("Smashers" vs
+    // "Smashers XI"), a lone fixture on that date is unambiguous — use it,
+    // or the latest match's stood-out rows would stay in the "previous"
+    // run and the movement would be measured against the wrong baseline.
+    if (latestScheduleIds.size === 0) {
+      const sameDate = scheduleInfos.filter((s) => s.date === latest.date);
+      if (sameDate.length === 1) latestScheduleIds = new Set([sameDate[0]!.id]);
+    }
+    const prevRows = computeChances(
+      roster,
+      batting.filter((r) => r.match_row_id !== latest.id),
+      bowling.filter((r) => r.match_row_id !== latest.id),
+      availability.filter((r) => !latestScheduleIds.has(r.schedule_match_id)),
+      seasonRosterIds,
+    );
+    return rankMovement(rows, prevRows);
+  }, [matchInfos, scheduleInfos, roster, batting, bowling, availability, seasonRosterIds, rows]);
 
   if (loading) {
     return (
@@ -304,7 +351,7 @@ export default function ChancesView() {
             {rows.length === 1 ? 'player' : 'players'}
           </Text>
 
-          <ol className="flex flex-col gap-2">
+          <ol ref={listParent} className="flex flex-col gap-2">
             {rows.map((r, i) => {
               const expanded = expandedId === r.playerId;
               return (
@@ -365,6 +412,18 @@ export default function ChancesView() {
                         <span className="mt-1 block text-[12px] leading-none text-[var(--muted)]">
                           played
                         </span>
+                        {/* Ranking movement since the last match, in plain
+                            words and a neutral colour — deliberately no
+                            arrow and no green/red: moving up this list
+                            means FEWER chances, so colour-coding it would
+                            read backwards. */}
+                        {movement.has(r.playerId) && (
+                          <span className="mt-1.5 block max-w-[110px] text-[11px] leading-snug text-[var(--muted)]">
+                            {movement.get(r.playerId)! > 0
+                              ? 'Fewer chances than last match'
+                              : 'More chances than last match'}
+                          </span>
+                        )}
                       </span>
                       <ChevronDown
                         size={18}
@@ -384,9 +443,14 @@ export default function ChancesView() {
                         ? `${r.name} has not been available yet this season`
                         : `${r.name} played ${r.pct}% of matches they were available for`}
                     >
-                      {/* Empty (muted track only) when pct is null. */}
+                      {/* Empty (muted track only) when pct is null. The
+                          width eases to its value on mount / season switch.
+                          The duration is a motion TOKEN (--duration-slower),
+                          which globals.css zeroes under
+                          prefers-reduced-motion — a hard-coded duration-700
+                          would keep animating there. */}
                       <span
-                        className="block h-full rounded-full"
+                        className="block h-full rounded-full transition-[width] duration-[var(--duration-slower)] ease-out"
                         style={{
                           width: `${r.pct ?? 0}%`,
                           background: r.pct !== null && r.pct < 80

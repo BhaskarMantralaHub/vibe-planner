@@ -25,6 +25,7 @@ import { useSeasonEditable } from './lib/use-season-editable';
 import SeasonSelector from './components/SeasonSelector';
 import PastSeasonNotice from './components/PastSeasonNotice';
 import PlayerManager from './components/PlayerManager';
+import ForYouStrip from './components/ForYouStrip';
 import ExpenseForm from './components/ExpenseForm';
 import ExpenseList from './components/ExpenseList';
 import ShareFab from './components/ShareFab';
@@ -704,6 +705,11 @@ function CricketDashboard() {
               onNavigate={handleViewChange}
             />
           )}
+
+          {/* For you — next match + the team's upcoming umpiring duties,
+              under the summary tiles on the landing (players) view only.
+              Renders nothing when there's nothing upcoming. */}
+          {activeView === 'players' && <ForYouStrip />}
 
           {/* Content — remounts per view; view-in is the brief's subtle
               opacity + 6px rise, replacing the plain fade */}

@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { isCloudMode } from '@/lib/supabase/client';
 import { PageFooter } from '@/components/PageFooter';
+import { Skeleton } from '@/components/ui';
 import Gallery from '../components/Gallery';
 import { Camera } from 'lucide-react';
 
@@ -59,15 +60,68 @@ function MomentsPage() {
 
       {/* Feed */}
       {loading ? (
-        <div className="flex justify-center py-20">
-          <div className="animate-spin rounded-full h-6 w-6 border-2 border-[var(--dim)] border-t-transparent" />
-        </div>
+        <MomentsSkeleton />
       ) : (
         <Gallery allSeasons />
       )}
 
       <PageFooter className="mt-16 mb-8 px-4" />
 
+    </div>
+  );
+}
+
+/* ── Loading skeleton ──────────────────────────────────────────────────────
+ * Post-shaped placeholders mirroring GalleryPostCard — author header
+ * (avatar + two lines), the 4:5 media block, the action row and caption
+ * lines, inside the same card surface and feed spacing (py-4 wrappers,
+ * hairline between posts) — so the feed doesn't jump when posts land.
+ * Same pattern as SplitsSkeleton. */
+function MomentsSkeleton() {
+  return (
+    <div aria-hidden="true">
+      {[0, 1].map((i) => (
+        <div key={i}>
+          {i > 0 && (
+            <div className="mx-4 h-px" style={{ background: 'var(--border)' }} />
+          )}
+          <div className="py-4">
+            <div
+              className="overflow-hidden"
+              style={{
+                background: 'var(--card)',
+                borderRadius: 20,
+                boxShadow:
+                  '0 1px 2px rgba(0,0,0,0.06), 0 4px 8px rgba(0,0,0,0.04), 0 16px 32px rgba(0,0,0,0.06)',
+              }}
+            >
+              {/* Author header */}
+              <div className="flex items-center gap-3 px-4 py-3.5">
+                <Skeleton className="h-10 w-10 flex-shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="mt-1.5 h-3 w-16" />
+                </div>
+              </div>
+              {/* Media — same 4:5 frame the post carousel uses */}
+              <Skeleton
+                className="w-full rounded-none"
+                style={{ aspectRatio: '4/5', maxHeight: '70vh' }}
+              />
+              {/* Action row */}
+              <div className="flex items-center gap-5 px-4 py-3">
+                <Skeleton className="h-6 w-6 rounded-full" />
+                <Skeleton className="h-6 w-6 rounded-full" />
+              </div>
+              {/* Caption lines */}
+              <div className="px-4 pb-4">
+                <Skeleton className="h-3.5 w-full" />
+                <Skeleton className="mt-1.5 h-3.5 w-2/3" />
+              </div>
+            </div>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

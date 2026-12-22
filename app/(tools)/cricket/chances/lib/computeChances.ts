@@ -196,6 +196,32 @@ export function computeChances(
 }
 
 /**
+ * Rank movement between two computations of the same list — the Chances
+ * page reruns computeChances without the latest match and diffs the
+ * rankings for its plain-words movement line. Returns playerId → (rank
+ * change) only for players whose rank actually changed AND who were
+ * ranked in both runs. Positive = moved TOWARD rank 1 (the top of this
+ * list is the FEWEST chances, so positive reads "fewer chances than last
+ * match"); negative = moved away from it ("more chances").
+ *
+ * Only ranks are compared, never the percentages themselves: a player's
+ * own % is untouched by a match they were unavailable for, and the line
+ * must never imply otherwise.
+ */
+export function rankMovement(
+  current: PlayerChance[],
+  previous: PlayerChance[],
+): Map<string, number> {
+  const prevRank = new Map(previous.map((r, i) => [r.playerId, i] as const));
+  const out = new Map<string, number>();
+  current.forEach((r, i) => {
+    const prev = prevRank.get(r.playerId);
+    if (prev !== undefined && prev !== i) out.set(r.playerId, prev - i);
+  });
+  return out;
+}
+
+/**
  * Matches that actually happened, for the summary line. A no-result /
  * cancelled fixture (Dec 5 vs Asuras, "No Result", no winner) sits in
  * cricclubs_matches like any other row, but nobody got a chance in it, so

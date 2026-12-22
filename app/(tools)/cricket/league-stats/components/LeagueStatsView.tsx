@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
@@ -10,6 +10,13 @@ import {
   EmptyState,
   SegmentedControl,
 } from '@/components/ui';
+import { NumberTicker } from '@/components/ui/number-ticker';
+import type { CricketPlayer } from '@/types/cricket';
+import { myCricketPlayer } from '../../lib/my-player';
+import {
+  computeChances,
+  type AvailabilityRow as ChanceAvailabilityRow,
+} from '../../chances/lib/computeChances';
 import { ChartColumnBig, Star, Hand, ListOrdered, Table2 } from 'lucide-react';
 import { MdSportsCricket } from 'react-icons/md';
 import { GiTennisBall } from 'react-icons/gi';
@@ -120,6 +127,11 @@ type RosterRow = {
   id: string;
   name: string;
   photo_url?: string | null;
+  /** Identity link for "Jump to me" (myCricketPlayer) — the roster fetch
+   *  selects these alongside id/name/photo. */
+  user_id?: string | null;
+  email?: string | null;
+  is_active?: boolean;
 };
 
 // `catches` is the Fielding tab — the key predates the label.
@@ -373,8 +385,10 @@ function SeasonHeader({
             className="text-[17px] font-semibold leading-none tabular-nums text-[var(--text)]"
             aria-label={`${won} won, ${lost} lost${undecided > 0 ? `, ${undecided} undecided` : ''}`}
           >
-            {won}<span className="text-[13px] font-medium text-[var(--muted)]"> W</span>
-            <span className="ml-2">{lost}</span><span className="text-[13px] font-medium text-[var(--muted)]"> L</span>
+            {/* The season record is this page's ONE headline count-up —
+                deliberately not repeated on the rows below. */}
+            <NumberTicker value={won} /><span className="text-[13px] font-medium text-[var(--muted)]"> W</span>
+            <span className="ml-2"><NumberTicker value={lost} /></span><span className="text-[13px] font-medium text-[var(--muted)]"> L</span>
           </span>
           {recent.length > 0 && (
             <span
@@ -402,7 +416,7 @@ function SeasonHeader({
 // ── Main component ────────────────────────────────────────────────────────
 
 export default function LeagueStatsView() {
-  const { currentTeamId, userTeams } = useAuthStore();
+  const { currentTeamId, userTeams, user } = useAuthStore();
   // Pull the cricket-store's seasons loader. Landing directly on
   // /cricket/league-stats (no prior cricket-page visit) leaves `seasons`
   // empty, which makes the SeasonSelector in the hero render "No seasons".
@@ -508,7 +522,7 @@ export default function LeagueStatsView() {
         .order('match_date', { ascending: true }),
       supabase
         .from('cricket_players')
-        .select('id, name, photo_url')
+        .select('id, name, photo_url, user_id, email, is_active')
         .eq('team_id', currentTeamId)
         .eq('is_active', true),
     ]).then(([bat, bowl, mch, ros]) => {
@@ -791,6 +805,46 @@ export default function LeagueStatsView() {
   };
   const closePlayerSheet = () => setSheetOpen(false);
 
+  // Inputs for the sheet's "Chances this season" card — the same tables
+  // ChancesView reads (availability, schedule, season roster), fetched
+  // separately because this page never needed them. Allowed to fail: the
+  // card simply doesn't render, the rest of the sheet is unaffected.
+  const [chanceInputs, setChanceInputs] = useState<{
+    availability: (ChanceAvailabilityRow & { schedule_match_id: string })[];
+    schedule: { id: string; season_id: string }[];
+    seasonPlayers: { season_id: string; player_id: string; left_at: string | null }[];
+  } | null>(null);
+  useEffect(() => {
+    if (!currentTeamId) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    Promise.all([
+      supabase
+        .from('cricket_availability')
+        .select('schedule_match_id, player_id, status, picked')
+        .eq('team_id', currentTeamId),
+      supabase
+        .from('cricket_schedule_matches')
+        .select('id, season_id')
+        .eq('team_id', currentTeamId),
+      supabase
+        .from('cricket_season_players')
+        .select('season_id, player_id, left_at')
+        .eq('team_id', currentTeamId),
+    ]).then(([av, sc, sp]) => {
+      if (cancelled || av.error || sc.error || sp.error) return;
+      setChanceInputs({
+        availability: (av.data ?? []) as (ChanceAvailabilityRow & { schedule_match_id: string })[],
+        schedule: (sc.data ?? []) as { id: string; season_id: string }[],
+        seasonPlayers: (sp.data ?? []) as { season_id: string; player_id: string; left_at: string | null }[],
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTeamId]);
+
   // Build the props object for PlayerDetailSheet when open.
   const sheetPlayer = useMemo(() => {
     if (!sheetPlayerId) return null;
@@ -830,6 +884,69 @@ export default function LeagueStatsView() {
       },
     };
   }, [sheetPlayerId, roster, batting, bowling, catchesTotals, matchesPlayedByPlayer]);
+
+  // The sheet player's Chances line for the SELECTED season, from the same
+  // pure computation the Chances page runs — same scoping (season's league
+  // matches, season's schedule availability, season roster). The squad
+  // average is the mean of the squad's non-null percentages, computed from
+  // the same rows — never a stored constant. Undefined when no season is
+  // selected or the inputs haven't landed: the card stays hidden.
+  const sheetChances = useMemo(() => {
+    if (!sheetPlayerId || !season || !chanceInputs) return undefined;
+    const seasonScheduleIds = new Set(
+      chanceInputs.schedule.filter((s) => s.season_id === season.id).map((s) => s.id),
+    );
+    const seasonRosterIds = new Set(
+      chanceInputs.seasonPlayers
+        .filter((sp) => sp.season_id === season.id && sp.left_at === null)
+        .map((sp) => sp.player_id),
+    );
+    const chanceRows = computeChances(
+      roster,
+      battingMatches,
+      bowlingMatches,
+      chanceInputs.availability.filter((a) => seasonScheduleIds.has(a.schedule_match_id)),
+      seasonRosterIds,
+    );
+    const mine = chanceRows.find((r) => r.playerId === sheetPlayerId);
+    if (!mine) return undefined;
+    const pcts = chanceRows.map((r) => r.pct).filter((p): p is number => p !== null);
+    return {
+      pct: mine.pct,
+      played: mine.played,
+      available: mine.available,
+      squadAvgPct: pcts.length > 0 ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null,
+    };
+  }, [sheetPlayerId, season, chanceInputs, roster, battingMatches, bowlingMatches]);
+
+  // "Jump to me": the signed-in player's roster row (via the one identity
+  // helper) and whether they're on the current tab's board at all — the
+  // button only exists when the jump can land somewhere. The cast: this
+  // page's roster rows are a narrow projection, but the fetch selects
+  // every field the helper reads (id, user_id, email, is_active).
+  const myPlayer = useMemo(
+    () => myCricketPlayer(roster as unknown as CricketPlayer[], user),
+    [roster, user],
+  );
+  const myRowOnTab = useMemo(() => {
+    if (!myPlayer) return false;
+    const id = myPlayer.id;
+    switch (tab) {
+      case 'batting': return batting.some((r) => r.player_id === id);
+      case 'bowling': return bowling.some((r) => r.player_id === id);
+      case 'allround': return allRound.some((r) => r.player_id === id);
+      case 'catches': return catchesTotals.some((r) => r.player_id === id);
+    }
+  }, [myPlayer, tab, batting, bowling, allRound, catchesTotals]);
+  const jumpToMe = useCallback(() => {
+    if (!myPlayer) return;
+    const el = document.querySelector(`[data-player-row="${myPlayer.id}"]`);
+    if (!el) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    el.classList.add('jump-flash');
+    window.setTimeout(() => el.classList.remove('jump-flash'), 1800);
+  }, [myPlayer]);
 
   /** Label for the scope in force, shown above the sheet's stat tiles. */
   const scopeLabel = season
@@ -918,14 +1035,28 @@ export default function LeagueStatsView() {
           <Text size="sm" color="muted" tabular>
             {tabCount} {tabCount === 1 ? 'player' : 'players'}
           </Text>
-          <button
-            type="button"
-            onClick={() => writeViewMode(viewMode === 'table' ? 'cards' : 'table')}
-            aria-label={viewMode === 'table' ? 'Show as ranked list' : 'Show as table'}
-            className="-mr-2 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[var(--text)] transition-colors active:bg-[var(--hover-bg)]"
-          >
-            {viewMode === 'table' ? <ListOrdered size={20} aria-hidden /> : <Table2 size={19} aria-hidden />}
-          </button>
+          <div className="flex items-center">
+            {/* Jump to me — only when the signed-in player is actually on
+                this tab's board; scrolls their row (marked data-player-row
+                in both views) to the middle and flashes it. */}
+            {myPlayer && myRowOnTab && (
+              <button
+                type="button"
+                onClick={jumpToMe}
+                className="mr-1 flex h-11 cursor-pointer items-center rounded-full px-3 text-[13px] font-semibold text-[var(--cricket)] transition-colors active:bg-[var(--hover-bg)]"
+              >
+                Jump to me
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => writeViewMode(viewMode === 'table' ? 'cards' : 'table')}
+              aria-label={viewMode === 'table' ? 'Show as ranked list' : 'Show as table'}
+              className="-mr-2 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[var(--text)] transition-colors active:bg-[var(--hover-bg)]"
+            >
+              {viewMode === 'table' ? <ListOrdered size={20} aria-hidden /> : <Table2 size={19} aria-hidden />}
+            </button>
+          </div>
         </div>
       )}
 
@@ -1005,6 +1136,7 @@ export default function LeagueStatsView() {
         history={sheetHistory}
         scopeLabel={scopeLabel}
         awards={awardsByPlayerDetail.get(sheetPlayer.player_id) ?? []}
+        chances={sheetChances}
       />
     )}
   </>

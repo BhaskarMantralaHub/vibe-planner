@@ -12,7 +12,7 @@ import { computeSettlements, personalBalances } from '../lib/settlement';
 import { buildSettlementPdfModel, renderSettlementPdf } from '../lib/settlement-pdf';
 import { getTeamName } from '../lib/constants';
 import { myCricketPlayer } from '../lib/my-player';
-import { Text, ActionSheet, SegmentedControl, FilterDropdown, RefreshButton, Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
+import { Text, ActionSheet, SegmentedControl, FilterDropdown, RefreshButton, Button, Dialog, DialogContent, DialogTitle, DialogDescription, Alert } from '@/components/ui';
 import type { CardMenuItem } from '@/components/ui';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -510,6 +510,15 @@ export default function SplitsDashboard() {
 
   return (
     <div className="space-y-4">
+
+      {/* Unlinked account: with no roster row the balance below computes
+          from an empty debt list and reads "All settled up" — a false
+          reassurance. Say so instead, same pattern as Umpiring's banner. */}
+      {!myPlayer && (
+        <Alert variant="info">
+          Your account isn&apos;t linked to a player yet, so your balances can&apos;t be shown. Ask an admin to add your email to the roster.
+        </Alert>
+      )}
 
       {/* ── Hero Net Balance — elevation + typography carry it; the semantic
              story lives in the amount's color, not a stripe or colored frame ── */}

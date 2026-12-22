@@ -6,12 +6,13 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { todayPT } from '@/stores/umpiring-store';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
-import { EmptyState, Text, ActionSheet, Button, Badge, Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, DialogFooter, SlideToConfirm } from '@/components/ui';
+import { EmptyState, Text, ActionSheet, Button, Badge, Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, DialogFooter, SlideToConfirm, RollingNumber } from '@/components/ui';
 import { EllipsisVertical, Pencil, Trash2, ArchiveRestore, MapPin, Clock, Calendar, CalendarPlus, Share, ExternalLink, Plus, Copy, Trophy, ChevronDown } from 'lucide-react';
 import { MdSportsCricket, MdScoreboard } from 'react-icons/md';
 import UmpireIcon from '@/components/icons/UmpireIcon';
 import { toast } from 'sonner';
 import { buildSquadPollText, buildMatchReminderText } from '@/lib/duty-share';
+import { computeMatchPerformers } from '../lib/match-performers';
 import MatchForm from './MatchForm';
 import ResultForm from './ResultForm';
 import CricketFab from './CricketFab';
@@ -61,6 +62,9 @@ type ScheduleTab = 'upcoming' | 'completed' | 'deleted';
 // both nullable since the sync may not have populated them yet (or the toss
 // line is missing from older cricclubs scorecards).
 type CricclubsMeta = {
+  /** The cricclubs_matches row id — the join key the per-match batting /
+   *  bowling rows (and so Top performers) hang off. */
+  match_row_id: string;
   scorecard_url: string | null;
   toss_winner: string | null;
   toss_decision: 'bat' | 'bowl' | null;
@@ -435,7 +439,7 @@ function groupByMonth(matches: Match[]): { label: string; matches: Match[] }[] {
 }
 
 /* ── Season Record Summary ── */
-function SeasonRecord({ completed }: { completed: Match[] }) {
+function SeasonRecord({ completed, showForm }: { completed: Match[]; showForm?: boolean }) {
   if (completed.length === 0) return null;
   const wins = completed.filter((m) => m.result === 'won').length;
   const losses = completed.filter((m) => m.result === 'lost').length;
@@ -445,32 +449,73 @@ function SeasonRecord({ completed }: { completed: Match[] }) {
   if (draws > 0) parts.push([draws, 'tied']);
   if (noResult > 0) parts.push([noResult, 'no result']);
 
+  // Recent form, Completed tab only: the last five DECIDED results as
+  // W/L/D chips, oldest first so the strip reads left-to-right like a
+  // scorebook (newest on the right — same convention as the Stats header).
+  // `completed` arrives newest-first; no-result fixtures carry no form.
+  const form = showForm
+    ? completed.filter((m) => m.result).slice(0, 5).reverse()
+    : [];
+  const formWord = (r: Match['result']) => (r === 'won' ? 'won' : r === 'lost' ? 'lost' : 'tied');
+
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
-      {/* Labelled: unlabelled, this line floated between the hero and the
-          action buttons and read as part of neither. */}
-      <Text size="2xs" weight="bold" uppercase tracking="wider" color="dim" className="flex-shrink-0">
-        Season
-      </Text>
-      <Text size="sm" color="muted">
-        {parts.map(([n, word], i) => (
-          <span key={word}>
-            {i > 0 && ' · '}
-            <span className="font-semibold tabular-nums text-[var(--text)]">{n}</span> {word}
-          </span>
-        ))}
-      </Text>
-      <Text size="sm" color="muted" tabular className="ml-auto">{completed.length} played</Text>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
+        {/* Labelled: unlabelled, this line floated between the hero and the
+            action buttons and read as part of neither. */}
+        <Text size="2xs" weight="bold" uppercase tracking="wider" color="dim" className="flex-shrink-0">
+          Season
+        </Text>
+        <Text size="sm" color="muted">
+          {parts.map(([n, word], i) => (
+            <span key={word}>
+              {i > 0 && ' · '}
+              <span className="font-semibold tabular-nums text-[var(--text)]">{n}</span> {word}
+            </span>
+          ))}
+        </Text>
+        <Text size="sm" color="muted" tabular className="ml-auto">{completed.length} played</Text>
+      </div>
+      {form.length > 0 && (
+        <div
+          className="flex items-center gap-1.5 px-1"
+          role="img"
+          aria-label={`Recent form, oldest first: ${form.map((m) => formWord(m.result)).join(', ')}`}
+        >
+          <Text size="2xs" weight="bold" uppercase tracking="wider" color="dim" className="flex-shrink-0">
+            Form
+          </Text>
+          {form.map((m) => (
+            <span
+              key={m.id}
+              aria-hidden
+              className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-bold"
+              style={m.result === 'won'
+                ? { background: 'color-mix(in srgb, var(--green) 16%, transparent)', color: 'var(--credit-text)' }
+                : m.result === 'lost'
+                  ? { background: 'color-mix(in srgb, var(--red) 14%, transparent)', color: 'var(--danger-text)' }
+                  : { background: 'var(--fill)', color: 'var(--muted)' }}
+            >
+              {m.result === 'won' ? 'W' : m.result === 'lost' ? 'L' : 'D'}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-/* ── Countdown Block for Hero ── */
+/* ── Countdown Block for Hero ──
+ * The digits ROLL to the new value when the minute ticks (RollingNumber —
+ * the same scoreboard roll the finances figures use), rather than swapping.
+ * It rolls from the previous value, never from zero, so it never shows a
+ * wrong number on the way. The roll is a CSS transition on the motion
+ * tokens, which go to 0ms under prefers-reduced-motion. */
 function CountdownBlock({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex flex-col items-start">
       <span className="text-[34px] font-semibold leading-none tabular-nums tracking-tight text-[var(--text)]">
-        {value}
+        <RollingNumber value={String(value)} />
       </span>
       <Text size="2xs" weight="medium" color="muted" className="mt-1.5">{label}</Text>
     </div>
@@ -728,7 +773,7 @@ function TeamAvatar({ name, isOurTeam }: { name: string; isOurTeam: boolean }) {
  * colour is used, because there it carries the meaning. The scorecard link is
  * the card's one action, so it is the one thing in blue.
  */
-function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef, scorecardUrl, tossWinner, tossDecision, playerOfMatch }: {
+function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef, scorecardUrl, tossWinner, tossDecision, playerOfMatch, performers }: {
   match: Match;
   isAdmin: boolean;
   onMenuOpen: (id: string | null) => void;
@@ -738,6 +783,9 @@ function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef
   tossWinner?: string | null;
   tossDecision?: 'bat' | 'bowl' | null;
   playerOfMatch?: string | null;
+  /** Derived from the synced scorecard rows (lib/match-performers) —
+   *  `match.performers` on the schedule row is never populated. */
+  performers?: Performer[];
 }) {
   const typeConfig = MATCH_TYPE_CONFIG[match.match_type];
   const isWin = match.result === 'won';
@@ -839,11 +887,11 @@ function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef
         </div>
       )}
 
-      {match.performers && match.performers.length > 0 && (
+      {performers && performers.length > 0 && (
         <div className="mt-3 border-t border-[var(--border)] pt-2.5">
           <Text as="p" size="xs" weight="semibold" color="muted" className="mb-1">Top performers</Text>
           <ul className="flex flex-col gap-1">
-            {match.performers.map((p) => (
+            {performers.map((p) => (
               <li key={p.rank} className="flex items-baseline gap-2 text-[13px]">
                 <span className="font-medium text-[var(--text)]">{p.name}</span>
                 <span className="ml-auto tabular-nums text-[var(--muted)]">{p.stat}</span>
@@ -1064,7 +1112,7 @@ export default function MatchSchedule() {
     (async () => {
       const { data, error } = await supabase
         .from('cricclubs_matches')
-        .select('match_date, team_a, team_b, scorecard_url, toss_winner, toss_decision, player_of_match')
+        .select('id, match_date, team_a, team_b, scorecard_url, toss_winner, toss_decision, player_of_match')
         .eq('team_id', currentTeamId);
       if (cancelled) return;
       if (error || !data) {
@@ -1074,6 +1122,7 @@ export default function MatchSchedule() {
       }
       const map = new Map<string, CricclubsMeta>();
       for (const m of data as {
+        id: string;
         match_date: string | null;
         team_a: string;
         team_b: string;
@@ -1095,6 +1144,7 @@ export default function MatchSchedule() {
         const prev = map.get(key);
         if (prev?.scorecard_url && !m.scorecard_url) continue;
         map.set(key, {
+          match_row_id: m.id,
           scorecard_url: m.scorecard_url,
           toss_winner: m.toss_winner,
           toss_decision: m.toss_decision,
@@ -1115,6 +1165,60 @@ export default function MatchSchedule() {
       return cricclubsLookup.get(key);
     },
     [cricclubsLookup],
+  );
+
+  // Top performers per cricclubs match, derived from the synced scorecard
+  // rows (lib/match-performers). This is the data the Completed card's
+  // "Top performers" block was built for and never fed — the schedule
+  // table has no performers column worth trusting, so the block is fed
+  // from the scorecard instead. Allowed to fail silently like the meta
+  // lookup above: no scorecard rows yet, no block.
+  const [performersByMatchId, setPerformersByMatchId] = useState<Map<string, Performer[]>>(new Map());
+  useEffect(() => {
+    if (!currentTeamId) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const myTeam = userTeams.find((t) => t.team_id === currentTeamId);
+    const cricclubsMyName = myTeam ? `MTCA ${myTeam.team_name}` : 'MTCA Sunrisers Manteca';
+    let cancelled = false;
+    // Clear on team switch / refetch and on error: a previous team's map
+    // must not linger behind this team's cards while fresh rows load.
+    setPerformersByMatchId(new Map());
+    (async () => {
+      const [bat, bowl, ros] = await Promise.all([
+        supabase
+          .from('cricclubs_batting')
+          .select('match_row_id, player_id, cricclubs_name, batting_team, runs, balls, not_out, did_not_bat, dismissal')
+          .eq('team_id', currentTeamId),
+        supabase
+          .from('cricclubs_bowling')
+          .select('match_row_id, player_id, cricclubs_name, runs, wickets')
+          .eq('team_id', currentTeamId),
+        supabase
+          .from('cricket_players')
+          .select('id, name')
+          .eq('team_id', currentTeamId),
+      ]);
+      if (cancelled || bat.error || bowl.error) return;
+      const nameById = new Map(
+        ((ros.data ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]),
+      );
+      setPerformersByMatchId(
+        computeMatchPerformers(bat.data ?? [], bowl.data ?? [], nameById, cricclubsMyName) as Map<string, Performer[]>,
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTeamId, userTeams]);
+
+  const getPerformers = useCallback(
+    (match: Match): Performer[] | undefined => {
+      const meta = getCricclubsMeta(match);
+      if (!meta) return match.performers;
+      return performersByMatchId.get(meta.match_row_id) ?? match.performers;
+    },
+    [getCricclubsMeta, performersByMatchId],
   );
 
   const active = matches.filter((m) => !m.deleted_at);
@@ -1443,7 +1547,7 @@ export default function MatchSchedule() {
 
       {/* Season record summary — visible on completed tab */}
       {activeTab === 'completed' && completed.length > 0 && (
-        <SeasonRecord completed={completed} />
+        <SeasonRecord completed={completed} showForm />
       )}
 
       {/* Next Match Hero — always visible when on upcoming tab */}
@@ -1543,6 +1647,7 @@ export default function MatchSchedule() {
                             tossWinner={meta?.toss_winner ?? null}
                             tossDecision={meta?.toss_decision ?? null}
                             playerOfMatch={meta?.player_of_match ?? null}
+                            performers={getPerformers(m)}
                           />
                         );
                       })}
