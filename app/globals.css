@@ -467,15 +467,17 @@ code, pre, .font-mono {
 }
 
 /* Menu cascade — the sections arrive top to bottom each time the menu opens
-   (the nav is re-keyed per open, so it replays). Capped by row count: the
-   last of five rows lands ~360ms after the tap. */
+   (the nav is re-keyed per open, so it replays). Spring character (Partiful-
+   style, approved by Bhaskar Dec 22, 2026): rows travel 30px with a slight
+   scale and an overshoot ease so they settle with a small bounce. Capped by
+   row count: the last of ten rows settles ~1s after the tap. */
 @keyframes menu-row-in {
-  from { opacity: 0; transform: translateY(14px); }
+  from { opacity: 0; transform: translateY(30px) scale(0.96); }
   to   { opacity: 1; transform: none; }
 }
 .animate-menu-row-in {
-  animation: menu-row-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation-delay: calc(var(--i, 0) * 32ms + 40ms);
+  animation: menu-row-in 560ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: calc(var(--i, 0) * 50ms + 30ms);
 }
 /* The close X turns in from the hamburger's angle, so it reads as the same
    control changing shape rather than a new one appearing. */
