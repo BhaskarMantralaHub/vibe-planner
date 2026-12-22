@@ -49,8 +49,14 @@ function Drawer({ open, onOpenChange, children, dismissible = true }: DrawerProp
             elevation already separates it from the page. */}
         <VaulDrawer.Overlay className="fixed inset-0 z-50 bg-black/45" />
         <VaulDrawer.Content
-          className="fixed bottom-0 left-0 right-0 z-50 sm:max-w-md sm:mx-auto rounded-t-3xl outline-none"
+          className="fixed bottom-0 left-0 right-0 z-50 flex flex-col sm:max-w-md sm:mx-auto rounded-t-3xl outline-none"
           style={{
+            // The sheet can never outgrow the viewport: the content is a
+            // column capped at 100dvh, the handle/header are shrink-0, and
+            // DrawerBody (min-h-0 + overflow-y-auto) absorbs the rest by
+            // scrolling. Without the cap + column, a tall sheet's top —
+            // handle and close button included — is pushed off-screen.
+            maxHeight: '100dvh',
             background: 'var(--card)',
             border: '1px solid color-mix(in srgb, var(--border) 40%, transparent)',
             borderBottom: 'none',
@@ -68,7 +74,7 @@ function Drawer({ open, onOpenChange, children, dismissible = true }: DrawerProp
 /* ── Handle (drag bar) ── */
 function DrawerHandle() {
   return (
-    <VaulDrawer.Handle className="mt-3 mb-1" style={{ background: 'var(--border)' }} />
+    <VaulDrawer.Handle className="mt-3 mb-1 shrink-0" style={{ background: 'var(--border)' }} />
   );
 }
 
@@ -85,10 +91,10 @@ function DrawerTitle({ children, className }: { children: ReactNode; className?:
 function DrawerHeader({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <>
-      <div className={cn('px-5 py-3', className)}>
+      <div className={cn('shrink-0 px-5 py-3', className)}>
         {children}
       </div>
-      <div className="h-px" style={{ background: 'var(--border)' }} />
+      <div className="h-px shrink-0" style={{ background: 'var(--border)' }} />
     </>
   );
 }
@@ -110,7 +116,7 @@ function DrawerBody({ children, className }: { children: ReactNode; className?: 
   return (
     <div
       ref={bodyRef}
-      className={cn('px-5 pt-4 space-y-4 overflow-y-auto overscroll-contain', className)}
+      className={cn('min-h-0 px-5 pt-4 space-y-4 overflow-y-auto overscroll-contain', className)}
       // pb-6 plus the home-indicator inset — with viewport-fit=cover the sheet
       // reaches the physical screen bottom, so content must clear the bar.
       style={{ maxHeight: '70dvh', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
