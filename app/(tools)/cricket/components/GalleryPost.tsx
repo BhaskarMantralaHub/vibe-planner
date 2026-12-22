@@ -161,7 +161,7 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-black/90 overflow-hidden" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex flex-col bg-black/90 overflow-hidden animate-viewer-in" onClick={onClose}>
       <button className="absolute top-4 right-4 p-2 text-white/70 hover:text-white cursor-pointer z-10" onClick={onClose}>
         <X size={28} />
       </button>
@@ -179,11 +179,11 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
         {photos.map((url, i) => (
           <div key={i} className="w-screen h-full flex-shrink-0 snap-center flex items-center justify-center p-4">
             {isVideoUrl(url) ? (
-              <video src={videoPosterSrc(url)} poster={videoPosterUrl(url) ?? undefined} controls playsInline preload="metadata" className="max-w-full max-h-[80vh] object-contain rounded-lg">
+              <video src={videoPosterSrc(url)} poster={videoPosterUrl(url) ?? undefined} controls playsInline preload="metadata" className="max-w-full max-h-[80vh] object-contain rounded-lg animate-viewer-media-in">
                 Your browser can&apos;t play this video.
               </video>
             ) : (
-              <img src={url} alt="" className="max-w-full max-h-[80vh] object-contain rounded-lg" />
+              <img src={url} alt="" className="max-w-full max-h-[80vh] object-contain rounded-lg animate-viewer-media-in" />
             )}
           </div>
         ))}

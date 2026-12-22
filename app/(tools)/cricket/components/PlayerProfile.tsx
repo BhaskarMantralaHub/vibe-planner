@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import { useCricketStore } from '@/stores/cricket-store';
+import { useSplitsStore } from '@/stores/splits-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { computeSettlements, personalBalances } from '../lib/settlement';
+import { formatCurrency } from '../lib/utils';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -143,6 +147,53 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
   const feeStatus = feeAmount === 0 ? null
     : totalPaid >= feeAmount ? 'paid'
     : totalPaid > 0 ? 'partial' : 'unpaid';
+
+  /* ── "You owe" (own profile only) ─────────────────────────────────────
+   * The splits half of the block below. Balances come from the SAME
+   * computation the Splits tab runs — computeSettlements over the
+   * season's splits + settlements, then personalBalances for this
+   * player — so the profile can never disagree with the Splits tab.
+   * Loaded on open, own profile only: nobody else's profile triggers the
+   * fetch, and the block renders for nobody else (the privacy rule the
+   * monthly emails follow — balances are the person's own business). */
+  const splits = useSplitsStore((s) => s.splits);
+  const splitShares = useSplitsStore((s) => s.shares);
+  const splitSettlements = useSplitsStore((s) => s.settlements);
+  const loadSplits = useSplitsStore((s) => s.loadSplits);
+  useEffect(() => {
+    if (open && isOwnProfile && selectedSeasonId) {
+      loadSplits(selectedSeasonId).catch(() => {});
+    }
+  }, [open, isOwnProfile, selectedSeasonId, loadSplits]);
+  /** Net splits position in dollars: positive = you owe, negative = owed to you. */
+  const mySplitsNet = useMemo(() => {
+    if (!isOwnProfile || !selectedSeasonId) return null;
+    const seasonSplits = splits.filter((s) => s.season_id === selectedSeasonId && !s.deleted_at);
+    const seasonSettlements = splitSettlements.filter((s) => s.season_id === selectedSeasonId);
+    const ledger = computeSettlements(seasonSplits, splitShares, seasonSettlements);
+    const mine = personalBalances(ledger, player.id);
+    const oweCents = mine.iOwe.reduce((sum, r) => sum + r.amountCents, 0);
+    const owedCents = mine.owedToMe.reduce((sum, r) => sum + r.amountCents, 0);
+    return (oweCents - owedCents) / 100;
+  }, [isOwnProfile, selectedSeasonId, splits, splitShares, splitSettlements, player.id]);
+
+  /* ── Tagged Moments thumbnails → the post ─────────────────────────────
+   * Same jump the notification bell performs: already on Moments, just
+   * scroll; anywhere else, navigate first and scroll once the feed has
+   * had a moment to mount. */
+  const router = useRouter();
+  const pathname = usePathname();
+  const openMoment = (postId: string) => {
+    onOpenChange(false);
+    if (pathname === '/cricket/moments') {
+      window.dispatchEvent(new CustomEvent('gallery-scroll-to', { detail: postId }));
+    } else {
+      router.push('/cricket/moments');
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('gallery-scroll-to', { detail: postId }));
+      }, 500);
+    }
+  };
 
   const initials = player.name.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2);
   const displayPhoto = photoPreview ?? player.photo_url;
@@ -477,7 +528,13 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
                   const thumbUrl = post.photo_urls?.[0] ?? post.photo_url;
                   if (!thumbUrl) return null;
                   return (
-                    <div key={post.id} className="relative aspect-square rounded-xl overflow-hidden bg-[var(--surface)]">
+                    <button
+                      key={post.id}
+                      type="button"
+                      onClick={() => openMoment(post.id)}
+                      aria-label="Open this Moment"
+                      className="relative aspect-square rounded-xl overflow-hidden bg-[var(--surface)] cursor-pointer transition-transform active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cricket)]/60"
+                    >
                       {isVideoUrl(thumbUrl) ? (
                         <>
                           {/* No controls in the grid — the uploaded poster
@@ -492,9 +549,45 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
                       ) : (
                         <img src={thumbUrl} alt={post.caption ?? 'Post'} className="h-full w-full object-cover" />
                       )}
-                    </div>
+                    </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* You owe — OWN PROFILE ONLY. The Season Fee block below shows
+              to anyone (it's the team's collection picture); what you owe
+              across fee + splits is personal, so this block exists only
+              when the profile is yours. */}
+          {isOwnProfile && currentSeason && (
+            <div>
+              <Text as="h4" size="xs" weight="semibold" color="muted" uppercase tracking="wider" className="mb-2">
+                You owe
+              </Text>
+              <div className="rounded-xl border border-[var(--border)] px-3 py-2.5 space-y-1.5">
+                {feeStatus && (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <Text as="span" size="sm" color="muted">Season fee</Text>
+                    <Text as="span" size="sm" weight="semibold" tabular>
+                      {feeStatus === 'paid'
+                        ? 'Paid in full'
+                        : `${formatCurrency(feeAmount - totalPaid)} still to pay`}
+                    </Text>
+                  </div>
+                )}
+                {mySplitsNet !== null && (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <Text as="span" size="sm" color="muted">Splits</Text>
+                    <Text as="span" size="sm" weight="semibold" tabular>
+                      {mySplitsNet > 0
+                        ? `You owe ${formatCurrency(mySplitsNet)}`
+                        : mySplitsNet < 0
+                          ? `You're owed ${formatCurrency(-mySplitsNet)}`
+                          : 'All settled'}
+                    </Text>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -2,9 +2,10 @@
 
 import type { JSX, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
-import { X, TrendingUp, Award, Calendar, History, Trophy } from 'lucide-react';
+import { X, TrendingUp, Award, Calendar, History, Trophy, Percent } from 'lucide-react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import type { PlayerHistory } from '../lib/seasonAggregates';
-import { Drawer, DrawerHandle, DrawerTitle, DrawerHeader, DrawerBody, DrawerClose, Text } from '@/components/ui';
+import { Drawer, DrawerHandle, DrawerTitle, DrawerHeader, DrawerBody, DrawerClose, Text, RollingNumber } from '@/components/ui';
 import PlayerAvatar from './PlayerAvatar';
 import Sparkline from './Sparkline';
 
@@ -80,6 +81,18 @@ export type PlayerDetailSheetProps = {
    * the amber count on the leaderboard. Newest first. Empty hides the section.
    */
   awards?: { id: string; date: string | null; opponent: string }[];
+  /**
+   * The player's Chances line for the selected season (played ÷ available,
+   * from the same computation the Chances page runs) with the squad average
+   * alongside. Undefined while the inputs load or when no season is
+   * selected — the card hides rather than showing a placeholder number.
+   */
+  chances?: {
+    pct: number | null;
+    played: number;
+    available: number;
+    squadAvgPct: number | null;
+  };
 };
 
 // Ink for every discipline: the sheet follows the page's neutral rule, where
@@ -109,7 +122,7 @@ type Entry = { match_row_id: string; date: string | null; opponent: string; bat?
 export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.Element | null {
   const {
     open, onClose, context, player, battingInnings, bowlingInnings,
-    catchesByMatch, runoutsByMatch, matchLookup, history, scopeLabel, awards = [],
+    catchesByMatch, runoutsByMatch, matchLookup, history, scopeLabel, awards = [], chances,
   } = props;
   const accent = ACCENT[context];
 
@@ -206,6 +219,53 @@ export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.El
           )}
           <SummaryStrip context={context} summary={player.summary} accent={accent} />
         </div>
+
+        {chances && (
+          <div className="animate-card-rise" style={{ animationDelay: '40ms' }}>
+            <Section icon={<Percent className="h-4 w-4" style={{ color: accent }} />} title="Chances this season">
+              <div
+                className="rounded-xl px-3 py-3"
+                style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+              >
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <span className="text-[26px] font-bold leading-none tabular-nums text-[var(--text)]">
+                    {chances.pct === null ? '—' : `${chances.pct}%`}
+                  </span>
+                  <Text as="span" size="xs" color="muted" tabular>
+                    {chances.pct === null
+                      ? 'Not been available yet this season'
+                      : `played ${chances.played} of ${chances.available} matches he was available for`}
+                  </Text>
+                </div>
+                {chances.pct !== null && chances.squadAvgPct !== null && (
+                  <>
+                    {/* Player's bar against the squad average tick — the
+                        same fairness bar language as the Chances page. */}
+                    <div
+                      className="relative mt-3 h-2 overflow-visible rounded-full"
+                      style={{ background: 'var(--fill)' }}
+                      role="img"
+                      aria-label={`Played ${chances.pct}% of available matches; squad average ${chances.squadAvgPct}%`}
+                    >
+                      <span
+                        className="block h-full rounded-full transition-[width] duration-700 ease-out"
+                        style={{ width: `${chances.pct}%`, background: 'var(--cricket)' }}
+                      />
+                      <span
+                        aria-hidden
+                        className="absolute top-[-3px] h-[14px] w-[2px] rounded bg-[var(--text)]"
+                        style={{ left: `calc(${chances.squadAvgPct}% - 1px)` }}
+                      />
+                    </div>
+                    <Text as="p" size="xs" color="muted" tabular className="mt-2">
+                      Squad average {chances.squadAvgPct}%
+                    </Text>
+                  </>
+                )}
+              </div>
+            </Section>
+          </div>
+        )}
 
         {awards.length > 0 && (
           <div className="animate-card-rise" style={{ animationDelay: '40ms' }}>
@@ -357,7 +417,10 @@ function SummaryStrip({ context, summary, accent }:
             className="text-[22px] font-bold tabular-nums leading-tight"
             style={{ color: accent }}
           >
-            {stat.value}
+            {/* Headline tiles ROLL to their figures (RollingNumber — digits
+                roll, suffixes like "w" and the "—" placeholder stay put).
+                Only these four tiles; nothing else in the sheet counts. */}
+            <RollingNumber value={stat.value} />
           </div>
           <div data-stat-label className="text-[12px] font-medium mt-1" style={{ color: 'var(--muted)' }}>{stat.label}</div>
         </div>
@@ -413,6 +476,9 @@ const TIMELINE_PREVIEW = 8;
 
 function Timeline({ context, entries }: { context: Context; entries: Entry[] }): JSX.Element {
   const [expanded, setExpanded] = useState(false);
+  // Rows glide when the list grows via "Show more" / the context filter
+  // changes the set — same auto-animate the Moments feed uses.
+  const [listParent] = useAutoAnimate();
 
   const filtered = useMemo(() => {
     const base = context === 'catches'
@@ -437,6 +503,7 @@ function Timeline({ context, entries }: { context: Context; entries: Entry[] }):
     // Quiet tonal surface + hairline dividers — the old accent-tinted
     // gradient frame made completed match history read as a bordered table.
     <div
+      ref={listParent}
       className="rounded-xl divide-y divide-[var(--border)]/50 overflow-hidden"
       style={{ background: 'var(--surface)' }}
     >

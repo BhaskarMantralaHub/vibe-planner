@@ -1,6 +1,7 @@
 'use client';
 
 import type { CSSProperties, JSX } from 'react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import AwardChip, { awardCount } from './AwardChip';
 import PlayerAvatar from './PlayerAvatar';
 
@@ -35,9 +36,15 @@ export default function LeaderboardList({
   awardsByPlayer?: Map<string, number>;
   onPlayerTap: (playerId: string) => void;
 }): JSX.Element {
+  // Rows glide to their new rank when the board re-sorts (tab or season
+  // switch) instead of snapping — the table view has its own FLIP glide;
+  // this is the cards view's equivalent (auto-animate, already in the repo,
+  // honours prefers-reduced-motion itself). The bar eases to its new width
+  // alongside.
+  const [listParent] = useAutoAnimate();
   const max = Math.max(...entries.map((e) => e.value), 0);
   return (
-    <ol className="flex flex-col gap-1">
+    <ol ref={listParent} className="flex flex-col gap-1">
       {entries.map((e, i) => {
         const rank = i + 1;
         const pct = max > 0 ? Math.max((e.value / max) * 100, 0) : 0;
@@ -52,7 +59,7 @@ export default function LeaderboardList({
           <>
             <span
               aria-hidden
-              className="lb-bar absolute inset-y-0 left-0 rounded-xl bg-[var(--fill)]"
+              className="lb-bar absolute inset-y-0 left-0 rounded-xl bg-[var(--fill)] transition-[width] duration-500 ease-out"
               style={{ width: `${pct}%`, '--i': Math.min(i, 10) } as CSSProperties}
             />
             <span
@@ -81,7 +88,7 @@ export default function LeaderboardList({
         );
         const rowClass = 'relative flex min-h-[64px] w-full items-center gap-3 rounded-xl py-2 pl-1 pr-3 text-left';
         return (
-          <li key={e.id ?? e.name}>
+          <li key={e.id ?? e.name} data-player-row={e.id ?? undefined}>
             {e.id ? (
               <button
                 type="button"

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCricketStore } from '@/stores/cricket-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { formatCurrency } from '../lib/utils';
@@ -11,7 +11,7 @@ import { buildFeeReminderText } from '../lib/fee-message';
 import { whatsappShareUrl } from '@/lib/duty-share';
 import {
   EmptyState, Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter,
-  Button, Text, ComposerModal, Input, Label, ActionSheet,
+  Button, Text, ComposerModal, Input, Label, ActionSheet, Alert, RollingNumber,
 } from '@/components/ui';
 import type { CardMenuItem } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -73,6 +73,21 @@ export default function FeeTracker() {
   const [feeInput, setFeeInput] = useState(String(feeAmount));
   const [payingPlayer, setPayingPlayer] = useState<CricketPlayer | null>(null);
   const [payAmount, setPayAmount] = useState('');
+  // Fee-night batch flow: search the dues list, tick several players, one
+  // confirm marks them all. Selection is by player id and intersected with
+  // the owed list when used, so a player paid another way drops out on
+  // their own.
+  const [duesQuery, setDuesQuery] = useState('');
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  const [confirmBatch, setConfirmBatch] = useState(false);
+  // Part-payment overwrite guard: the first Save tap on a CHANGED recorded
+  // total only arms the confirm (and explains the overwrite); the second
+  // tap is the deliberate one that writes.
+  const [confirmPartial, setConfirmPartial] = useState(false);
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setDuesQuery('');
+  }, [selectedSeasonId]);
   const [undoPlayer, setUndoPlayer] = useState<{ id: string; name: string } | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // The two lists expand INDEPENDENTLY. They used to share one accordion
@@ -152,6 +167,25 @@ export default function FeeTracker() {
     [activePlayers, feeMap, feeAmount],
   );
 
+  const visibleOwed = useMemo(() => {
+    const q = duesQuery.trim().toLowerCase();
+    return q ? owedList.filter((p) => p.name.toLowerCase().includes(q)) : owedList;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owedList, duesQuery]);
+  const selectedPlayers = useMemo(
+    () => owedList.filter((p) => selectedIds.has(p.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [owedList, selectedIds],
+  );
+  const toggleSelect = (playerId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(playerId)) next.delete(playerId);
+      else next.add(playerId);
+      return next;
+    });
+  };
+
   const reminderText = buildFeeReminderText({
     seasonName: season?.name ?? null,
     playerCount: activePlayers.length,
@@ -169,12 +203,61 @@ export default function FeeTracker() {
     setEditingFee(false);
   };
 
+  /**
+   * Every payment toast carries Undo. recordFee REPLACES the row, so a
+   * true undo needs the amount that was there before: captured by the
+   * caller before the write and restored on Undo (or the new row deleted
+   * when there was none). A mis-tap on a fee-night phone is the exact
+   * accident this exists for.
+   */
+  const toastPayment = (
+    message: string,
+    restore: { playerId: string; prevAmount: number | null }[],
+  ) => {
+    toast.success(message, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (!selectedSeasonId) return;
+          for (const { playerId, prevAmount } of restore) {
+            if (prevAmount !== null) {
+              recordFee(selectedSeasonId, playerId, prevAmount, adminName);
+            } else {
+              const fee = useCricketStore.getState().fees
+                .find((f) => f.season_id === selectedSeasonId && f.player_id === playerId);
+              if (fee) deleteFee(fee.id);
+            }
+          }
+        },
+      },
+    });
+  };
+
   const handleMarkPaid = (p: CricketPlayer) => {
     if (!selectedSeasonId) return;
+    const prevAmount = feeMap.has(p.id) ? paidOf(p.id) : null;
     recordFee(selectedSeasonId, p.id, feeAmount, adminName);
     // Names the player: with nineteen rows, "Fee marked as paid" leaves you
     // unsure which one you just tapped.
-    toast.success(`${p.name} marked as paid`);
+    toastPayment(`${p.name} marked as paid`, [{ playerId: p.id, prevAmount }]);
+  };
+
+  /** One confirm for the whole batch — the fee-night flow. */
+  const confirmBatchPaid = () => {
+    if (!selectedSeasonId) return;
+    const targets = selectedPlayers;
+    if (targets.length === 0) { setConfirmBatch(false); return; }
+    const restore = targets.map((p) => ({
+      playerId: p.id,
+      prevAmount: feeMap.has(p.id) ? paidOf(p.id) : null,
+    }));
+    targets.forEach((p) => recordFee(selectedSeasonId, p.id, feeAmount, adminName));
+    toastPayment(
+      `${targets.length} ${targets.length === 1 ? 'player' : 'players'} marked as paid`,
+      restore,
+    );
+    setSelectedIds(new Set());
+    setConfirmBatch(false);
   };
 
   /**
@@ -212,6 +295,7 @@ export default function FeeTracker() {
    */
   const openPartial = (p: CricketPlayer) => {
     setPayingPlayer(p);
+    setConfirmPartial(false);
     const already = paidOf(p.id);
     setPayAmount(already > 0 ? String(already) : '');
   };
@@ -223,14 +307,25 @@ export default function FeeTracker() {
       toast.error('Enter a valid amount');
       return;
     }
+    const prevAmount = feeMap.has(payingPlayer.id) ? paidOf(payingPlayer.id) : null;
+    // Overwrite guard: changing an amount that is ALREADY recorded used to
+    // save instantly and silently replace it. The first Save tap now only
+    // arms the confirm shown in the modal (which states the overwrite in
+    // plain words); the second tap writes.
+    if (prevAmount !== null && prevAmount > 0 && val !== prevAmount && !confirmPartial) {
+      setConfirmPartial(true);
+      return;
+    }
     recordFee(selectedSeasonId, payingPlayer.id, val, adminName);
-    toast.success(
+    toastPayment(
       val >= feeAmount
         ? `${payingPlayer.name} marked as paid`
         : `${payingPlayer.name} recorded at ${formatCurrency(val)}`,
+      [{ playerId: payingPlayer.id, prevAmount }],
     );
     setPayingPlayer(null);
     setPayAmount('');
+    setConfirmPartial(false);
   };
 
   if (activePlayers.length === 0) {
@@ -255,6 +350,15 @@ export default function FeeTracker() {
         <YourFeeStatus status={myStatus} feeAmount={feeAmount} paid={myPaid} />
       )}
 
+      {/* Unlinked account: without a roster row there IS no "your fee", and
+          showing nothing reads as if everything is fine. Same pattern (and
+          nearly the same words) as the Umpiring board's banner. */}
+      {!me && (
+        <Alert variant="info">
+          Your account isn&apos;t linked to a player yet, so your own fee status can&apos;t be shown. Ask an admin to add your email to the roster.
+        </Alert>
+      )}
+
       {/* ── THE SQUAD. Fees is a payment-management screen: "who still owes
              the team?" is the task, so the actionable list outranks every
              summary. Still to pay leads; Paid is the history right under
@@ -268,7 +372,39 @@ export default function FeeTracker() {
         open={openOwed}
         onToggle={() => setOpenOwed((v) => !v)}
       >
-        {owedList.map((p) => (
+        {/* Fee-night tools, as the list's first rows: find a name fast,
+            tick everyone who just paid, one confirm for the batch. */}
+        <div className="px-3 py-2.5">
+          <Input
+            type="search"
+            value={duesQuery}
+            onChange={(e) => setDuesQuery(e.target.value)}
+            placeholder="Search players"
+            aria-label="Search the dues list"
+          />
+        </div>
+        {isAdmin && selectedPlayers.length > 0 && (
+          <div
+            className="flex items-center gap-2 px-3 py-2"
+            style={{ background: 'color-mix(in srgb, var(--cricket) 8%, transparent)' }}
+          >
+            <Text size="sm" weight="semibold" className="min-w-0 flex-1">
+              {selectedPlayers.length} selected
+            </Text>
+            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+              Clear
+            </Button>
+            <Button variant="primary" brand="cricket" size="sm" onClick={() => setConfirmBatch(true)}>
+              Mark paid · {formatCurrency(selectedPlayers.length * feeAmount)}
+            </Button>
+          </div>
+        )}
+        {visibleOwed.length === 0 && (
+          <Text as="p" size="sm" color="muted" className="px-3 py-3">
+            No one matches &ldquo;{duesQuery.trim()}&rdquo;.
+          </Text>
+        )}
+        {visibleOwed.map((p) => (
           <FeeRow
             key={p.id}
             player={p}
@@ -284,6 +420,8 @@ export default function FeeTracker() {
             onMarkPaid={() => setConfirmPay(p)}
             onPartial={() => openPartial(p)}
             onRevert={() => setUndoPlayer({ id: p.id, name: p.name })}
+            selectChecked={isAdmin ? selectedIds.has(p.id) : undefined}
+            onToggleSelect={isAdmin ? () => toggleSelect(p.id) : undefined}
           />
         ))}
       </SquadSection>
@@ -340,10 +478,12 @@ export default function FeeTracker() {
         </div>
 
         {/* The collected amount is the card's primary figure — it dominates,
-            the context line stays quiet beneath it. */}
+            the context line stays quiet beneath it. It ROLLS to the new
+            total when a payment lands (RollingNumber, like the expense
+            pool balance) instead of swapping numbers. */}
         <div className="mt-1.5">
           <span className="block text-[30px] font-bold leading-none tabular-nums tracking-tight text-[var(--text)]">
-            {formatCurrency(totalCollected)}
+            <RollingNumber value={formatCurrency(totalCollected)} />
           </span>
           <Text as="p" size="xs" color="muted" tabular className="mt-0.5">
             of {formatCurrency(totalExpected)} collected
@@ -445,7 +585,7 @@ export default function FeeTracker() {
              and vaul's repositionInputs is broken (CLAUDE.md). ── */}
       <ComposerModal
         open={payingPlayer !== null}
-        onClose={() => { setPayingPlayer(null); setPayAmount(''); }}
+        onClose={() => { setPayingPlayer(null); setPayAmount(''); setConfirmPartial(false); }}
         title={payingPlayer ? `Record payment · ${payingPlayer.name}` : 'Record payment'}
         rightAction={{
           label: 'Save',
@@ -463,7 +603,7 @@ export default function FeeTracker() {
               step="0.01"
               inputMode="decimal"
               value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
+              onChange={(e) => { setPayAmount(e.target.value); setConfirmPartial(false); }}
               placeholder={String(feeAmount)}
               autoFocus
             />
@@ -477,6 +617,23 @@ export default function FeeTracker() {
             </Text>
           </div>
 
+          {/* The armed overwrite confirm — appears on the first Save tap
+              when a recorded total is about to change; Save again writes. */}
+          {confirmPartial && payingPlayer && (
+            <div
+              className="rounded-xl px-3 py-2.5"
+              style={{ background: 'var(--split-owe-bg)', color: 'var(--split-owe)' }}
+              role="alert"
+            >
+              <Text as="p" size="sm" weight="semibold">
+                Replace {formatCurrency(paidOf(payingPlayer.id))} with {formatCurrency(parseFloat(payAmount) || 0)}?
+              </Text>
+              <Text as="p" size="xs" className="mt-0.5">
+                The recorded total is overwritten, not added to. Tap Save again to confirm.
+              </Text>
+            </div>
+          )}
+
           <Button
             variant="primary"
             brand="cricket"
@@ -485,7 +642,7 @@ export default function FeeTracker() {
             disabled={payAmount.trim() === ''}
             onClick={handlePartialSubmit}
           >
-            Save payment
+            {confirmPartial ? 'Save — replace the recorded total' : 'Save payment'}
           </Button>
         </div>
       </ComposerModal>
@@ -522,6 +679,28 @@ export default function FeeTracker() {
             <Button variant="primary" brand="cricket" size="lg" fullWidth
               haptic="success" onClick={confirmMarkPaid}>
               Mark as paid
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Batch mark-paid confirmation — one step for the whole fee-night
+             selection, naming everyone it is about to write for. ── */}
+      <Dialog open={confirmBatch} onOpenChange={(open) => { if (!open) setConfirmBatch(false); }}>
+        <DialogContent showClose={false} className="max-w-xs text-center">
+          <DialogTitle className="text-center">
+            Mark {selectedPlayers.length} {selectedPlayers.length === 1 ? 'player' : 'players'} as paid?
+          </DialogTitle>
+          <DialogDescription className="text-center">
+            {selectedPlayers.map((p) => p.name).join(', ')}
+            {' · '}{formatCurrency(selectedPlayers.length * feeAmount)} total
+          </DialogDescription>
+          <DialogFooter className="mt-5">
+            <Button variant="secondary" brand="cricket" size="lg" fullWidth onClick={() => setConfirmBatch(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" brand="cricket" size="lg" fullWidth haptic="success" onClick={confirmBatchPaid}>
+              Mark all as paid
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -773,6 +952,7 @@ export function FeeRow({
   player, isMe, status, paid, feeAmount, fee, isAdmin,
   menuOpen, onMenuToggle, onMenuClose,
   onMarkPaid, onPartial, onRevert,
+  selectChecked, onToggleSelect,
 }: {
   player: CricketPlayer;
   isMe: boolean;
@@ -787,6 +967,10 @@ export function FeeRow({
   onMarkPaid: () => void;
   onPartial: () => void;
   onRevert: () => void;
+  /** Fee-night batch selection — only passed on the dues list for admins.
+   *  Undefined = no checkbox (the row's default everywhere else). */
+  selectChecked?: boolean;
+  onToggleSelect?: () => void;
 }) {
   const when = fee?.paid_date
     ? new Date(fee.paid_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -832,6 +1016,26 @@ export function FeeRow({
         background: isMe ? 'color-mix(in srgb, var(--cricket) 6%, transparent)' : 'transparent',
       }}
     >
+      {onToggleSelect && (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={!!selectChecked}
+          aria-label={`Select ${player.name} for batch mark-paid`}
+          onClick={onToggleSelect}
+          className="flex h-11 w-8 flex-shrink-0 cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cricket)]/60 rounded-lg"
+        >
+          <span
+            aria-hidden
+            className="flex h-[22px] w-[22px] items-center justify-center rounded-md"
+            style={selectChecked
+              ? { background: 'var(--cricket)', color: 'var(--cricket-on)' }
+              : { border: '1.5px solid var(--dim)', color: 'transparent' }}
+          >
+            <Check size={13} strokeWidth={3.5} />
+          </span>
+        </button>
+      )}
       <span
         className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-[12px] font-bold tabular-nums"
         style={{
