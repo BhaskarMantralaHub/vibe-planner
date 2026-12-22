@@ -90,17 +90,17 @@ export default function ForYouStrip() {
 
   if (!nextMatch && upcomingDuties.length === 0) return null;
 
-  const rowClass = 'flex min-h-[52px] w-full items-center gap-3 px-3 py-2 text-left transition-colors active:bg-[var(--hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cricket)]/60';
+  // Each row is its own card on the same spacing rhythm as the summary
+  // tiles above (SummaryStats: p-3/p-4 cards, gap-2 between them) — the
+  // rows used to share one divided card at py-2, which read cramped.
+  const rowClass = 'flex min-h-[64px] w-full items-center gap-3 rounded-xl bg-[var(--card)] px-4 py-3.5 text-left shadow-[var(--card-shadow)] transition-colors active:bg-[var(--hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cricket)]/60';
 
   return (
     <section aria-label="For you" className="mb-4">
       <Text as="p" size="2xs" weight="bold" color="dim" uppercase tracking="wider" className="mb-1.5 pl-1">
         For you
       </Text>
-      <div
-        className="divide-y divide-[var(--border)]/55 overflow-hidden rounded-2xl"
-        style={{ background: 'var(--card)', boxShadow: 'var(--card-shadow)' }}
-      >
+      <div className="space-y-2">
         {nextMatch && (
           <Link href="/cricket/schedule" className={rowClass}>
             <span
