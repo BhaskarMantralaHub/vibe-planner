@@ -39,6 +39,12 @@ function buildTextReport(store: ReturnType<typeof useCricketStore.getState>) {
     sponsors: store.sponsorships.filter((s) => !s.deleted_at),
     expenses: store.expenses.filter((e) => !e.deleted_at),
   });
+  // Deliberate, do not "fix": `totalIn` counts EVERY fee row for the season,
+  // including money from someone who is not on the billable roster, while the
+  // Paid / Partial / Not Paid lists below cover only the billable roster. So
+  // Collected can exceed what the named lists add up to when an off-roster
+  // payer contributed — that money really is in the pool, it just has no name
+  // in the roster lists. (The PDF report below makes the same split.)
   const totalCollected = pool.totalIn;
   const totalSpent = pool.totalSpent;
   const poolBalance = pool.balance;

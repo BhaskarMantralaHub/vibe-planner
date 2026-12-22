@@ -162,6 +162,25 @@ function addToCalendar(match: Match) {
   toast.success('Calendar event downloaded');
 }
 
+/**
+ * Season name → filename slug for the bulk .ics export. Anything that is not
+ * a letter or digit collapses to a single dash, so a '/' or an emoji in a
+ * season name cannot leak into the filename. A trailing (or leading)
+ * "schedule" is dropped because the caller appends "-schedule" itself —
+ * without that, the no-season fallback name 'League Schedule' produced
+ * "srm-league-schedule-schedule.ics".
+ */
+export function slugifyIcsName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .replace(/^schedule-/, '')
+      .replace(/-schedule$/, '') || 'league'
+  );
+}
+
 function addAllToCalendar(matches: Match[], seasonName: string) {
   // Filter out TBD matches — they have no date to schedule
   const schedulable = matches.filter((m) => m.match_date);
@@ -197,10 +216,12 @@ function addAllToCalendar(matches: Match[], seasonName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${getTeamCode().toLowerCase()}-${seasonName.toLowerCase().replace(/\s+/g, '-')}-schedule.ics`;
+  a.download = `${getTeamCode().toLowerCase()}-${slugifyIcsName(seasonName)}-schedule.ics`;
   a.click();
   URL.revokeObjectURL(url);
-  toast.success(`${matches.length} matches added to calendar`);
+  // schedulable, not matches: undated (TBD) matches were filtered out above,
+  // so matches.length overcounts what actually landed in the file.
+  toast.success(`${schedulable.length} matches added to calendar`);
 }
 
 async function exportSchedulePDF(upcoming: Match[], completed: Match[], seasonName: string) {
@@ -1066,7 +1087,14 @@ export default function MatchSchedule() {
         // scorecard link the sync had not populated.
         if (!m.match_date) continue;
         const opponent = m.team_a === cricclubsMyName ? m.team_b : m.team_a;
-        map.set(`${m.match_date}|${normalize(opponent)}`, {
+        const key = `${m.match_date}|${normalize(opponent)}`;
+        // Two rows can share a key — a re-sync, or name drift that normalises
+        // to the same opponent. The query has no ORDER BY, so rows arrive in
+        // no guaranteed order: a row WITHOUT a scorecard link must not
+        // overwrite one that has it.
+        const prev = map.get(key);
+        if (prev?.scorecard_url && !m.scorecard_url) continue;
+        map.set(key, {
           scorecard_url: m.scorecard_url,
           toss_winner: m.toss_winner,
           toss_decision: m.toss_decision,
