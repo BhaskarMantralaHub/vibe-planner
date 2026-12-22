@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Text, Button, Badge, Alert, SegmentedControl, EmptyState, Skeleton, CardMenu,
+  Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription,
+  SlideToConfirm,
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { CardMenuItem } from '@/components/ui';
@@ -1181,6 +1183,7 @@ function DutySlotRow({
   onSelectPlayer: (playerId: string) => void;
 }) {
   const seasonEditable = useSeasonEditable();
+  const [confirmRelease, setConfirmRelease] = useState(false);
   const name = duty.assigned_player_name;
 
   const isSwappedAway = duty.status === 'cancelled';
@@ -1304,14 +1307,39 @@ function DutySlotRow({
       {isMine && duty.status === 'claimed' && seasonEditable && (
         <Button variant="secondary" size="md" className="h-11 shrink-0" loading={pending}
           /* Handing a duty back leaves the slot open for someone else —
-             'medium', the weight this system gives a consequence. */
+             'medium', the weight this system gives a consequence. The tap
+             only opens the confirm below: releasing used to fire from this
+             one tap, with no confirm and no undo. */
           haptic="medium"
-          onClick={() => onRelease(duty.id)}>
+          onClick={() => setConfirmRelease(true)}>
           Give up
         </Button>
       )}
 
       {menu && <DutyMenu items={menu} />}
+
+      {/* Give-up confirmation — a slide, not a tap, following the
+          permanent-delete pattern in MatchSchedule: the action has no
+          undo, so committing takes a deliberate drag. */}
+      <Dialog open={confirmRelease} onOpenChange={(open) => { if (!open) setConfirmRelease(false); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Give up this duty?</DialogTitle>
+            <DialogDescription>
+              Your slot for {duty.team_a} vs {duty.team_b} goes back to open, for someone else to claim.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="items-center">
+            <Button variant="secondary" onClick={() => setConfirmRelease(false)}>Keep duty</Button>
+            <div className="min-w-0 flex-1">
+              <SlideToConfirm
+                label="Slide to give up"
+                onConfirm={() => { setConfirmRelease(false); onRelease(duty.id); }}
+              />
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

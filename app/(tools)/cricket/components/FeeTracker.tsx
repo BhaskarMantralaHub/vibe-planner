@@ -78,10 +78,11 @@ export default function FeeTracker() {
   // The two lists expand INDEPENDENTLY. They used to share one accordion
   // state, so opening Paid silently collapsed Still to pay above it — a
   // screenful of rows vanished and the page appeared to jump-scroll.
-  // Both start COLLAPSED: the two summary cards answer the page's questions
-  // (11 owe $660, 8 paid $480) in two rows, and whoever needs names opens
-  // the section they came for.
-  const [openOwed, setOpenOwed] = useState(false);
+  // Still to pay starts OPEN: it is the page's primary content (see
+  // SquadSection), the list most visits are here for. Paid starts
+  // collapsed — its summary card answers "how much came in" on its own,
+  // and whoever needs the names opens it.
+  const [openOwed, setOpenOwed] = useState(true);
   const [openPaid, setOpenPaid] = useState(false);
 
   const seasonFees = fees.filter((f) => f.season_id === selectedSeasonId);

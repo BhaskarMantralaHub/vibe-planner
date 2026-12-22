@@ -9,9 +9,10 @@ import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import { EmptyState, Text, ActionSheet, Button, Badge, Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, DialogFooter, SlideToConfirm } from '@/components/ui';
 import { EllipsisVertical, Pencil, Trash2, ArchiveRestore, MapPin, Clock, Calendar, CalendarPlus, Share, ExternalLink, Plus, Copy, Trophy, ChevronDown } from 'lucide-react';
 import { MdSportsCricket, MdScoreboard } from 'react-icons/md';
+import { FaWhatsapp } from 'react-icons/fa';
 import UmpireIcon from '@/components/icons/UmpireIcon';
 import { toast } from 'sonner';
-import { buildSquadPollText, buildMatchReminderText } from '@/lib/duty-share';
+import { buildSquadPollText, buildMatchReminderText, whatsappShareUrl } from '@/lib/duty-share';
 import MatchForm from './MatchForm';
 import ResultForm from './ResultForm';
 import CricketFab from './CricketFab';
@@ -1308,6 +1309,17 @@ export default function MatchSchedule() {
     const isUpcoming = m.status === 'upcoming';
     return [
       ...(isUpcoming ? [{ label: 'Add to Calendar', icon: <Calendar size={15} />, color: 'var(--text)', onClick: () => addToCalendar(m) }] : []),
+      // WhatsApp first, Copy second — the same pairing as the umpiring
+      // menus: the WhatsApp item opens the app with the text already
+      // written (whatsappShareUrl, lib/duty-share), so sending is one tap
+      // instead of copy → switch app → paste. Copy stays because pasting
+      // keeps every line break, even where a WhatsApp link drops them.
+      ...(isUpcoming ? [{
+        label: 'Send poll on WhatsApp',
+        icon: <FaWhatsapp size={15} />,
+        color: '#25D366',
+        onClick: () => { window.open(whatsappShareUrl(buildSquadPollText(m)), '_blank', 'noopener'); },
+      }] : []),
       ...(isUpcoming ? [{
         label: 'Copy poll text',
         icon: <Copy size={15} />,
@@ -1317,6 +1329,12 @@ export default function MatchSchedule() {
             .then(() => toast.success('Poll text copied'))
             .catch(() => toast.error('Could not copy'));
         },
+      }] : []),
+      ...(isUpcoming ? [{
+        label: 'Send reminder on WhatsApp',
+        icon: <FaWhatsapp size={15} />,
+        color: '#25D366',
+        onClick: () => { window.open(whatsappShareUrl(buildMatchReminderText(m, { today: todayPT() })), '_blank', 'noopener'); },
       }] : []),
       ...(isUpcoming ? [{
         label: 'Copy reminder text',
