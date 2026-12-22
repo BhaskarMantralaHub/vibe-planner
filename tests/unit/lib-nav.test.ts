@@ -94,8 +94,7 @@ describe('lib/nav', () => {
     // Query-param deep-link: hash links break on App Router client
     // navigations (no hashchange event, URL committed after render); the
     // dashboard consumes ?view= reactively via useSearchParams.
-    // Finances lands on Fees — the tab players almost always want.
-    expect(fin!.href).toBe('/cricket?view=fees');
+    expect(fin!.href).toBe('/cricket?view=expenses');
     expect(fin!.roles).toContain('cricket');
     expect(fin!.roles).toContain('admin');
     expect(fin!.feature).toBe('cricket');

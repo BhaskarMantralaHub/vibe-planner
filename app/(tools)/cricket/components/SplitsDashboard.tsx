@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import { useCricketStore } from '@/stores/cricket-store';
 import { useSplitsStore } from '@/stores/splits-store';
 import { useAuthStore } from '@/stores/auth-store';
@@ -453,17 +453,6 @@ export default function SplitsDashboard() {
   // UI state
   type SplitSubTab = 'balances' | 'activity' | 'settlements' | 'deleted';
   const [subTab, setSubTab] = useState<SplitSubTab>('activity');
-  // The default tab is decided ONCE, when the data lands: Balances when you
-  // owe or are owed — the tab with something for you to do — Activity
-  // otherwise. The ref stops a later refresh from overriding the decision,
-  // and the tab control marks it too, so a tab the user picked themselves
-  // is never second-guessed.
-  const tabDefaultedRef = useRef(false);
-  useEffect(() => {
-    if (tabDefaultedRef.current || loading || players.length === 0) return;
-    tabDefaultedRef.current = true;
-    if (myDebtsIOwe.length > 0 || myDebtsOwedToMe.length > 0) setSubTab('balances');
-  }, [loading, players.length, myDebtsIOwe.length, myDebtsOwedToMe.length]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedSettlementId, setExpandedSettlementId] = useState<string | null>(null);
   const [expandedDebtId, setExpandedDebtId] = useState<string | null>(null);
@@ -636,7 +625,7 @@ export default function SplitsDashboard() {
           ...(deletedSplits.length > 0 && isAdmin ? [{ key: 'deleted', label: 'Deleted', count: deletedSplits.length }] : []),
         ]}
         active={subTab}
-        onChange={(key) => { tabDefaultedRef.current = true; setSubTab(key as SplitSubTab); setActivityPage(0); setSettlementPage(0); }}
+        onChange={(key) => { setSubTab(key as SplitSubTab); setActivityPage(0); setSettlementPage(0); }}
       />
 
       {/* ── Balances tab ── */}

@@ -92,10 +92,8 @@ export const tools: Tool[] = [
     // App Router updates the URL without firing hashchange and after the
     // page renders, so hash links silently land on the default tab. The
     // cricket dashboard consumes ?view= via useSearchParams, which is
-    // reactive on every navigation. Finances lands on Fees: players almost
-    // always come here for their dues, not the expense list (Expenses keeps
-    // its own child entry below).
-    href: '/cricket?view=fees',
+    // reactive on every navigation. 'expenses' = Finances tab default.
+    href: '/cricket?view=expenses',
     // Wallet, not Receipt: this is the whole financial hub (expenses, fees,
     // splits, sponsors) — a receipt reads as expense tracking only.
     icon: <Wallet size={22} />,
