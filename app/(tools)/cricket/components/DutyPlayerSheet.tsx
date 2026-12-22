@@ -135,7 +135,12 @@ function SheetBody({
   // The C/VC badge is the SELECTED SEASON's armband — the umpiring board is
   // already scoped by the same season pill.
   const { players, seasonPlayers, selectedSeasonId } = useCricketStore();
-  const seasonDesignation = seasonRoster(players, seasonPlayers, selectedSeasonId).designationOf(player.id);
+  const roster = seasonRoster(players, seasonPlayers, selectedSeasonId);
+  const seasonDesignation = roster.designationOf(player.id);
+  // Guest here is the SEASON fact — "not counted toward THIS season's
+  // target" — not the record-level walk-in flag on the player row, which
+  // can disagree with the season the sheet is about.
+  const isSeasonGuest = roster.isGuest(player.id);
   // Neutral text: the numbers above already say it; colour is for the dots.
   const standing = stat.completed >= target
     ? 'Target met'
@@ -170,7 +175,7 @@ function SheetBody({
                 <ShieldCheck size={10} aria-hidden /> Vice-captain
               </Badge>
             )}
-            {player.is_guest && <Badge variant="muted" size="sm">Guest</Badge>}
+            {isSeasonGuest && <Badge variant="muted" size="sm">Guest</Badge>}
           </div>
         </div>
       </div>
@@ -183,7 +188,7 @@ function SheetBody({
       </div>
       <Text as="p" size="xs" color="muted" align="center" className="mt-2">
         {standing}
-        {player.is_guest && ' · guests are not counted toward the target'}
+        {isSeasonGuest && ' · guests are not counted toward the target'}
       </Text>
 
       {/* ── Which matches ── */}

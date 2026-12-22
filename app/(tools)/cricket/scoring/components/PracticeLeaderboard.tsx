@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useScoringStore } from '@/stores/scoring-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { myCricketPlayer } from '@/app/(tools)/cricket/lib/my-player';
 import { isCloudMode } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -436,18 +437,11 @@ export default function PracticeLeaderboard() {
   }, [user, players.length, loadAll]);
   const matchFilter = leaderboardMatchLimit === null ? 'all' : String(leaderboardMatchLimit);
 
-  // Find current user's cricket_players ID for row highlighting
-  const myPlayerId = (() => {
-    if (!user) return null;
-    const byUserId = players.find((p) => p.user_id === user.id && p.is_active);
-    if (byUserId) return byUserId.id;
-    const email = user.email?.toLowerCase();
-    if (email) {
-      const byEmail = players.find((p) => p.email?.toLowerCase() === email && p.is_active);
-      if (byEmail) return byEmail.id;
-    }
-    return null;
-  })();
+  // Current user's cricket_players ID for row highlighting — resolved through
+  // the shared helper (account link first, then email), like every other
+  // screen. This file used to hand-roll the same two steps; it was the last
+  // copy left.
+  const myPlayerId = myCricketPlayer(players, user)?.id ?? null;
 
   // Always fetch on mount (fresh data), then use cache for tab switches
   const mountedRef = useRef(false);

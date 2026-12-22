@@ -13,6 +13,7 @@ import { MdSportsCricket } from 'react-icons/md';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import { compressPlayerImage } from '../lib/image';
 import { seasonRoster } from '../lib/season-roster';
+import { myCricketPlayer } from '../lib/my-player';
 import { ROLE_META, colorAlpha } from '../lib/player-roles';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
@@ -24,10 +25,10 @@ import { cn } from '@/lib/utils';
 import PlayerProfile from './PlayerProfile';
 
 /* ── Sorting: logged-in user first, then alphabetical by name ── */
-function playerSort(a: CricketPlayer, b: CricketPlayer, currentUserEmail?: string): number {
-  if (currentUserEmail) {
-    const aIsSelf = a.email?.toLowerCase() === currentUserEmail;
-    const bIsSelf = b.email?.toLowerCase() === currentUserEmail;
+function playerSort(a: CricketPlayer, b: CricketPlayer, selfId?: string): number {
+  if (selfId) {
+    const aIsSelf = a.id === selfId;
+    const bIsSelf = b.id === selfId;
     if (aIsSelf && !bIsSelf) return -1;
     if (bIsSelf && !aIsSelf) return 1;
   }
@@ -168,10 +169,9 @@ export default function PlayerManager() {
       );
     }
   };
-  const userEmail = user?.email?.toLowerCase();
-  const myPlayer = players.find((p) => p.is_active && p.email?.toLowerCase() === userEmail);
+  const myPlayer = myCricketPlayer(players, user);
   const isSelfEditing = !isAdmin && editingPlayer === myPlayer?.id;
-  const activeSquad = [...players.filter((p) => p.is_active && !p.is_guest)].sort((a, b) => playerSort(a, b, userEmail));
+  const activeSquad = [...players.filter((p) => p.is_active && !p.is_guest)].sort((a, b) => playerSort(a, b, myPlayer?.id));
   const selectedRoster = seasonRoster(players, seasonPlayers, selectedSeasonId);
   const onRosterIds = new Set(selectedRoster.players.map((p) => p.id));
   // Squad = on this season's roster. Off-season = active club members without
@@ -181,7 +181,7 @@ export default function PlayerManager() {
   const guestPlayers = [...players.filter((p) => p.is_active && p.is_guest)].sort((a, b) => a.name.localeCompare(b.name));
   const removedPlayers = players.filter((p) => !p.is_active);
   // Keep activePlayers for backward compat (used in expense splits, etc.)
-  const activePlayers = [...players.filter((p) => p.is_active)].sort((a, b) => playerSort(a, b, userEmail));
+  const activePlayers = [...players.filter((p) => p.is_active)].sort((a, b) => playerSort(a, b, myPlayer?.id));
   const [showRemoved, setShowRemoved] = useState(false);
   const [showGuests, setShowGuests] = useState(false);
   const [showOffSeason, setShowOffSeason] = useState(false);

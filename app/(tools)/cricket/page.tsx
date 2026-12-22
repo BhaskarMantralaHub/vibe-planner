@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { isCloudMode } from '@/lib/supabase/client';
 import { seasonRoster, billableRoster } from './lib/season-roster';
+import { myCricketPlayer } from './lib/my-player';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Users, Receipt, Banknote, PiggyBank, ArrowDownToLine, Lock, LockOpen } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +20,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { PageFooter } from '@/components/PageFooter';
 import InviteHandler from '@/components/InviteHandler';
 import { formatCurrency, computeSeasonPool, type CarriedForward } from './lib/utils';
+import type { CricketPlayer, CricketSeasonFee } from '@/types/cricket';
 import { useSeasonEditable } from './lib/use-season-editable';
 import SeasonSelector from './components/SeasonSelector';
 import PastSeasonNotice from './components/PastSeasonNotice';
@@ -123,6 +125,25 @@ interface StatTile {
   target: View;
   /** Plain-language destination, e.g. "expenses". Used in the accessible name. */
   destination: string;
+}
+
+/**
+ * How many of the billable roster have paid the season fee in full — the
+ * home "Fees paid" tile. Counted over the BILLABLE ROSTER, exactly like
+ * FeeTracker's paidCount: a fee row belonging to someone who is not on the
+ * roster must not inflate this number past what the Fees tab shows for the
+ * same season. Exported for tests/unit/fees-paid-count.test.ts, same
+ * arrangement as SummaryStats below.
+ */
+export function countFeesPaid(
+  billable: CricketPlayer[],
+  seasonFees: CricketSeasonFee[],
+  feeAmount: number,
+): number {
+  const feeMap = new Map(seasonFees.map((f) => [f.player_id, f]));
+  return billable.filter(
+    (p) => Number(feeMap.get(p.id)?.amount_paid ?? 0) >= feeAmount,
+  ).length;
 }
 
 // Exported for tests/unit/summary-stats.test.tsx. Nothing else imports it —
@@ -464,7 +485,8 @@ function CricketDashboard() {
   const feeAmount = season?.fee_amount ?? 60;
   const seasonExpensesList = expenses.filter((e) => e.season_id === selectedSeasonId && !e.deleted_at);
   const seasonFees = fees.filter((f) => f.season_id === selectedSeasonId);
-  const feesPaid = seasonFees.filter((f) => Number(f.amount_paid) >= feeAmount).length;
+  // Counted over the BILLABLE ROSTER via countFeesPaid — see its comment.
+  const feesPaid = countFeesPaid(activePlayers, seasonFees, feeAmount);
 
   /**
    * Pool position for this season, INCLUDING whatever carried over.
@@ -559,9 +581,9 @@ function CricketDashboard() {
       {/* Header — greeting + pulse */}
       {(() => {
         const hour = new Date().getHours();
-        // Find current user's player record by email (not user_id — admin owns unlinked records)
-        const userEmail = user?.email?.toLowerCase();
-        const myPlayer = players.find((p) => p.is_active && p.email?.toLowerCase() === userEmail);
+        // Which player record is the viewer — the shared helper (account
+        // link first, then confirmed email), not an email-only match.
+        const myPlayer = myCricketPlayer(players, user);
         const firstName = myPlayer?.name?.split(' ')[0]
           || (user?.user_metadata?.full_name as string)?.split(' ')[0]
           || '';

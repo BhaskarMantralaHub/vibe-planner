@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getTeamName, getTeamLogoUrl, getCategoryConfig } from '../lib/constants';
 import { formatCurrency, formatDate, computeSeasonPool } from '../lib/utils';
-import { seasonRoster } from '../lib/season-roster';
+import { seasonRoster, billableRoster } from '../lib/season-roster';
 import { FileDown, Share2 } from 'lucide-react';
 import { Text } from '@/components/ui';
 
@@ -13,10 +13,14 @@ function buildTextReport(store: ReturnType<typeof useCricketStore.getState>) {
   const season = seasons.find((s) => s.id === selectedSeasonId);
   if (!season) return '';
 
-  const activePlayers = players.filter((p) => p.is_active && !p.is_guest);
+  // Who the report lists: THIS season's billable roster, via the season-level
+  // guest flag — the same list the in-app dues show. The player-level
+  // is_guest flag listed different people from the Fees tab.
+  const roster = seasonRoster(players, store.seasonPlayers, selectedSeasonId);
+  const activePlayers = billableRoster(roster);
   // (C)/(VC) tags are the SELECTED SEASON's armbands, not the current ones —
   // a report shared for Spring must not carry Fall's captain.
-  const designationOf = seasonRoster(players, store.seasonPlayers, selectedSeasonId).designationOf;
+  const designationOf = roster.designationOf;
   const seasonExpenses = expenses.filter((e) => e.season_id === selectedSeasonId && !e.deleted_at);
   const seasonFees = fees.filter((f) => f.season_id === selectedSeasonId);
   const feeAmount = season.fee_amount ?? 60;
@@ -35,6 +39,12 @@ function buildTextReport(store: ReturnType<typeof useCricketStore.getState>) {
     sponsors: store.sponsorships.filter((s) => !s.deleted_at),
     expenses: store.expenses.filter((e) => !e.deleted_at),
   });
+  // Deliberate, do not "fix": `totalIn` counts EVERY fee row for the season,
+  // including money from someone who is not on the billable roster, while the
+  // Paid / Partial / Not Paid lists below cover only the billable roster. So
+  // Collected can exceed what the named lists add up to when an off-roster
+  // payer contributed — that money really is in the pool, it just has no name
+  // in the roster lists. (The PDF report below makes the same split.)
   const totalCollected = pool.totalIn;
   const totalSpent = pool.totalSpent;
   const poolBalance = pool.balance;
@@ -91,9 +101,11 @@ async function generatePdf(storeState: ReturnType<typeof useCricketStore.getStat
   const season = seasons.find((s) => s.id === selectedSeasonId);
   if (!season) return null;
 
-  const activePlayers = players.filter((p) => p.is_active && !p.is_guest);
+  // Billable roster of THIS season, same as the text report above.
+  const roster = seasonRoster(players, storeState.seasonPlayers, selectedSeasonId);
+  const activePlayers = billableRoster(roster);
   // Season's armbands, same as the text report above.
-  const designationOf = seasonRoster(players, storeState.seasonPlayers, selectedSeasonId).designationOf;
+  const designationOf = roster.designationOf;
   const seasonExpenses = expenses.filter((e) => e.season_id === selectedSeasonId && !e.deleted_at);
   const seasonFees = fees.filter((f) => f.season_id === selectedSeasonId);
   const feeAmount = season.fee_amount ?? 60;

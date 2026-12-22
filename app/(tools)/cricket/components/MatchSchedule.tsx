@@ -61,7 +61,7 @@ type ScheduleTab = 'upcoming' | 'completed' | 'deleted';
 // both nullable since the sync may not have populated them yet (or the toss
 // line is missing from older cricclubs scorecards).
 type CricclubsMeta = {
-  scorecard_url: string;
+  scorecard_url: string | null;
   toss_winner: string | null;
   toss_decision: 'bat' | 'bowl' | null;
   player_of_match: string | null;
@@ -162,7 +162,26 @@ function addToCalendar(match: Match) {
   toast.success('Calendar event downloaded');
 }
 
-function addAllToCalendar(matches: Match[]) {
+/**
+ * Season name → filename slug for the bulk .ics export. Anything that is not
+ * a letter or digit collapses to a single dash, so a '/' or an emoji in a
+ * season name cannot leak into the filename. A trailing (or leading)
+ * "schedule" is dropped because the caller appends "-schedule" itself —
+ * without that, the no-season fallback name 'League Schedule' produced
+ * "srm-league-schedule-schedule.ics".
+ */
+export function slugifyIcsName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .replace(/^schedule-/, '')
+      .replace(/-schedule$/, '') || 'league'
+  );
+}
+
+function addAllToCalendar(matches: Match[], seasonName: string) {
   // Filter out TBD matches — they have no date to schedule
   const schedulable = matches.filter((m) => m.match_date);
   if (schedulable.length === 0) {
@@ -197,10 +216,12 @@ function addAllToCalendar(matches: Match[]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'srm-spring-2026-schedule.ics';
+  a.download = `${getTeamCode().toLowerCase()}-${slugifyIcsName(seasonName)}-schedule.ics`;
   a.click();
   URL.revokeObjectURL(url);
-  toast.success(`${matches.length} matches added to calendar`);
+  // schedulable, not matches: undated (TBD) matches were filtered out above,
+  // so matches.length overcounts what actually landed in the file.
+  toast.success(`${schedulable.length} matches added to calendar`);
 }
 
 async function exportSchedulePDF(upcoming: Match[], completed: Match[], seasonName: string) {
@@ -1061,9 +1082,19 @@ export default function MatchSchedule() {
         toss_decision: 'bat' | 'bowl' | null;
         player_of_match: string | null;
       }[]) {
-        if (!m.match_date || !m.scorecard_url) continue;
+        // Only the date is required. Requiring the scorecard URL here also
+        // dropped the toss and Player of the Match for any match whose
+        // scorecard link the sync had not populated.
+        if (!m.match_date) continue;
         const opponent = m.team_a === cricclubsMyName ? m.team_b : m.team_a;
-        map.set(`${m.match_date}|${normalize(opponent)}`, {
+        const key = `${m.match_date}|${normalize(opponent)}`;
+        // Two rows can share a key — a re-sync, or name drift that normalises
+        // to the same opponent. The query has no ORDER BY, so rows arrive in
+        // no guaranteed order: a row WITHOUT a scorecard link must not
+        // overwrite one that has it.
+        const prev = map.get(key);
+        if (prev?.scorecard_url && !m.scorecard_url) continue;
+        map.set(key, {
           scorecard_url: m.scorecard_url,
           toss_winner: m.toss_winner,
           toss_decision: m.toss_decision,
@@ -1435,7 +1466,7 @@ export default function MatchSchedule() {
               page actions on Expenses, Sponsors and Umpiring. */}
           <div className="flex items-center gap-2 px-1">
             <Button variant="primary" brand="cricket" size="sm" className="h-9 min-w-[140px] justify-center gap-1.5 px-3 text-[13px]"
-              onClick={() => addAllToCalendar(upcoming)}>
+              onClick={() => addAllToCalendar(upcoming, seasonName)}>
               <CalendarPlus size={16} aria-hidden />
               Add to Calendar
             </Button>
@@ -1508,7 +1539,7 @@ export default function MatchSchedule() {
                             onMenuOpen={setOpenMenu}
                             openMenuId={openMenu}
                             menuBtnRef={menuBtnRef}
-                            scorecardUrl={meta?.scorecard_url}
+                            scorecardUrl={meta?.scorecard_url ?? undefined}
                             tossWinner={meta?.toss_winner ?? null}
                             tossDecision={meta?.toss_decision ?? null}
                             playerOfMatch={meta?.player_of_match ?? null}

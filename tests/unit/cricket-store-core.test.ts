@@ -177,6 +177,21 @@ describe('Seasons', () => {
     expect(added!.updated_at).toBeTruthy();
   });
 
+  it('addSeason leaves opening_balance null so the carry-forward derives live', () => {
+    // Regression (bit twice — DB DEFAULT 0, then the client): addSeason used
+    // to stamp opening_balance: 0, freezing a brand-new season's
+    // carry-forward at nothing until a refresh replaced the local row. Null
+    // means "derive it from the previous season".
+    useCricketStore.getState().addSeason(ADMIN_USER.id, {
+      name: 'Null Carry',
+      year: 2027,
+      season_type: 'spring',
+    });
+    const added = useCricketStore.getState().seasons.find((s) => s.name === 'Null Carry');
+    expect(added).toBeDefined();
+    expect(added!.opening_balance).toBeNull();
+  });
+
   it('addSeason prepends to seasons array', () => {
     useCricketStore.getState().addSeason(ADMIN_USER.id, {
       name: 'Prepended',

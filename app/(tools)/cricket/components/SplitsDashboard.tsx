@@ -11,6 +11,7 @@ import { useSeasonEditable } from '../lib/use-season-editable';
 import { computeSettlements, personalBalances } from '../lib/settlement';
 import { buildSettlementPdfModel, renderSettlementPdf } from '../lib/settlement-pdf';
 import { getTeamName } from '../lib/constants';
+import { myCricketPlayer } from '../lib/my-player';
 import { Text, ActionSheet, SegmentedControl, FilterDropdown, RefreshButton, Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
 import type { CardMenuItem } from '@/components/ui';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -305,8 +306,8 @@ export default function SplitsDashboard() {
   const seasonSettlements = useMemo(() => settlements.filter((s) => s.season_id === selectedSeasonId), [settlements, selectedSeasonId]);
 
   const myPlayer = useMemo(
-    () => activePlayers.find((p) => p.email?.toLowerCase() === user?.email?.toLowerCase()),
-    [activePlayers, user?.email],
+    () => myCricketPlayer(activePlayers, user),
+    [activePlayers, user],
   );
 
   const activeSplits = useMemo(

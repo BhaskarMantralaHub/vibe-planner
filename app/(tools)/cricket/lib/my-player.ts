@@ -11,10 +11,13 @@ import type { CricketPlayer } from '@/types/cricket';
  *    of the roster rows.
  *  • email alone breaks for anyone who changed their address after joining.
  *
- * The app resolves this question in eight-plus places already, each with its own
- * slightly different predicate — PlayerManager and GalleryUpload match on email
- * only, GalleryPost matches on either. This is the shared version; FeeTracker
- * uses it, and the others can move over one at a time.
+ * This is THE shared version, and every screen that asks the question now
+ * resolves it here: FeeTracker, SplitForm, SplitsDashboard, PlayerManager,
+ * GalleryUpload, GalleryPost, UmpiringBoard, the home greeting, and
+ * PracticeLeaderboard. The app used to resolve it in eight-plus places, each
+ * with its own slightly different predicate — email-only in some, and in
+ * GalleryPost a partial-NAME fallback that could pick the wrong Venkat. Those
+ * copies are gone; do not add another one — call this.
  *
  * Email comparison is case-insensitive and trimmed, matching the DB trigger and
  * AuthGate. Returns null rather than throwing: a viewer with no player record is
