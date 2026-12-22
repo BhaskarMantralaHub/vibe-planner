@@ -588,7 +588,9 @@ export default function FeeTracker() {
         onClose={() => { setPayingPlayer(null); setPayAmount(''); setConfirmPartial(false); }}
         title={payingPlayer ? `Record payment · ${payingPlayer.name}` : 'Record payment'}
         rightAction={{
-          label: 'Save',
+          // Mirrors the in-body button: once the overwrite confirm is
+          // armed, BOTH Save affordances say what the tap now does.
+          label: confirmPartial ? 'Replace total' : 'Save',
           onClick: handlePartialSubmit,
           disabled: payAmount.trim() === '',
           color: 'var(--cricket)',

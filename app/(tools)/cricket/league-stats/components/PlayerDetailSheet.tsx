@@ -248,7 +248,7 @@ export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.El
                       aria-label={`Played ${chances.pct}% of available matches; squad average ${chances.squadAvgPct}%`}
                     >
                       <span
-                        className="block h-full rounded-full transition-[width] duration-700 ease-out"
+                        className="block h-full rounded-full transition-[width] duration-[var(--duration-slower)] ease-out"
                         style={{ width: `${chances.pct}%`, background: 'var(--cricket)' }}
                       />
                       <span

@@ -1181,6 +1181,9 @@ export default function MatchSchedule() {
     const myTeam = userTeams.find((t) => t.team_id === currentTeamId);
     const cricclubsMyName = myTeam ? `MTCA ${myTeam.team_name}` : 'MTCA Sunrisers Manteca';
     let cancelled = false;
+    // Clear on team switch / refetch and on error: a previous team's map
+    // must not linger behind this team's cards while fresh rows load.
+    setPerformersByMatchId(new Map());
     (async () => {
       const [bat, bowl, ros] = await Promise.all([
         supabase

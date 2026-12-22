@@ -56,6 +56,14 @@ export function NumberTicker({
   useEffect(() => {
     if (!inView || !ref.current) return;
 
+    // Reduced motion: no count-up at all — the final value, immediately.
+    // This component is JS-driven, so no CSS rule can stop it; the check
+    // has to live here.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ref.current.textContent = formatter(decimalPlaces).format(value);
+      return;
+    }
+
     const from = direction === 'down' ? value : 0;
     const to = direction === 'down' ? 0 : value;
     const fmt = formatter(decimalPlaces);

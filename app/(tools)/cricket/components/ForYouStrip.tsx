@@ -66,8 +66,10 @@ export default function ForYouStrip() {
         .eq('status', 'upcoming')
         .is('deleted_at', null);
       if (cancelled || error || !data) return;
-      const now = new Date();
-      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      // Pacific "today", like the duties filter below (and the umpiring
+      // RPCs) — device-local time would let the two rows disagree about
+      // what counts as past when the phone is off-Pacific.
+      const today = todayPT();
       const rows = (data as NextMatch[])
         .filter((m) => m.match_date === null || m.match_date >= today)
         .sort((a, b) => (a.match_date ?? '9999-12-31').localeCompare(b.match_date ?? '9999-12-31'));

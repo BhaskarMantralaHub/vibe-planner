@@ -812,7 +812,7 @@ export default function LeagueStatsView() {
   const [chanceInputs, setChanceInputs] = useState<{
     availability: (ChanceAvailabilityRow & { schedule_match_id: string })[];
     schedule: { id: string; season_id: string }[];
-    seasonPlayers: { season_id: string; player_id: string }[];
+    seasonPlayers: { season_id: string; player_id: string; left_at: string | null }[];
   } | null>(null);
   useEffect(() => {
     if (!currentTeamId) return;
@@ -830,14 +830,14 @@ export default function LeagueStatsView() {
         .eq('team_id', currentTeamId),
       supabase
         .from('cricket_season_players')
-        .select('season_id, player_id')
+        .select('season_id, player_id, left_at')
         .eq('team_id', currentTeamId),
     ]).then(([av, sc, sp]) => {
       if (cancelled || av.error || sc.error || sp.error) return;
       setChanceInputs({
         availability: (av.data ?? []) as (ChanceAvailabilityRow & { schedule_match_id: string })[],
         schedule: (sc.data ?? []) as { id: string; season_id: string }[],
-        seasonPlayers: (sp.data ?? []) as { season_id: string; player_id: string }[],
+        seasonPlayers: (sp.data ?? []) as { season_id: string; player_id: string; left_at: string | null }[],
       });
     });
     return () => {
@@ -897,7 +897,9 @@ export default function LeagueStatsView() {
       chanceInputs.schedule.filter((s) => s.season_id === season.id).map((s) => s.id),
     );
     const seasonRosterIds = new Set(
-      chanceInputs.seasonPlayers.filter((sp) => sp.season_id === season.id).map((sp) => sp.player_id),
+      chanceInputs.seasonPlayers
+        .filter((sp) => sp.season_id === season.id && sp.left_at === null)
+        .map((sp) => sp.player_id),
     );
     const chanceRows = computeChances(
       roster,

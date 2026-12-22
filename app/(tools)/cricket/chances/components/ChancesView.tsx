@@ -276,11 +276,20 @@ export default function ChancesView() {
     if (played.length < 2) return new Map<string, number>();
     const latest = played.reduce((a, b) => ((a.date ?? '') >= (b.date ?? '') ? a : b));
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const latestScheduleIds = new Set(
+    let latestScheduleIds = new Set(
       scheduleInfos
         .filter((s) => s.date === latest.date && norm(s.opponent) === norm(latest.opponent))
         .map((s) => s.id),
     );
+    // Same fallback buildPlayerMatchLines uses: when the schedule's
+    // opponent string differs from the scorecard's ("Smashers" vs
+    // "Smashers XI"), a lone fixture on that date is unambiguous — use it,
+    // or the latest match's stood-out rows would stay in the "previous"
+    // run and the movement would be measured against the wrong baseline.
+    if (latestScheduleIds.size === 0) {
+      const sameDate = scheduleInfos.filter((s) => s.date === latest.date);
+      if (sameDate.length === 1) latestScheduleIds = new Set([sameDate[0]!.id]);
+    }
     const prevRows = computeChances(
       roster,
       batting.filter((r) => r.match_row_id !== latest.id),
@@ -435,12 +444,13 @@ export default function ChancesView() {
                         : `${r.name} played ${r.pct}% of matches they were available for`}
                     >
                       {/* Empty (muted track only) when pct is null. The
-                          width eases to its value on mount / season switch
-                          (same transition the FeeTracker pool bar uses) —
-                          under prefers-reduced-motion the global rules
-                          collapse it to instant. */}
+                          width eases to its value on mount / season switch.
+                          The duration is a motion TOKEN (--duration-slower),
+                          which globals.css zeroes under
+                          prefers-reduced-motion — a hard-coded duration-700
+                          would keep animating there. */}
                       <span
-                        className="block h-full rounded-full transition-[width] duration-700 ease-out"
+                        className="block h-full rounded-full transition-[width] duration-[var(--duration-slower)] ease-out"
                         style={{
                           width: `${r.pct ?? 0}%`,
                           background: r.pct !== null && r.pct < 80

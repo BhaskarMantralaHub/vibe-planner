@@ -59,7 +59,7 @@ export default function LeaderboardList({
           <>
             <span
               aria-hidden
-              className="lb-bar absolute inset-y-0 left-0 rounded-xl bg-[var(--fill)] transition-[width] duration-500 ease-out"
+              className="lb-bar absolute inset-y-0 left-0 rounded-xl bg-[var(--fill)] transition-[width] duration-[var(--duration-slower)] ease-out"
               style={{ width: `${pct}%`, '--i': Math.min(i, 10) } as CSSProperties}
             />
             <span

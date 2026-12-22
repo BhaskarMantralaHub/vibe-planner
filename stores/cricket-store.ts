@@ -1121,7 +1121,37 @@ export const useCricketStore = create<CricketState>((set, get) => ({
         .insert({ season_id: seasonId, player_id: playerId, amount_paid: amountPaid, paid_date: today, marked_by: by, team_id: getCurrentTeamId() })
         .select().single()
         .then(({ data: row }: { data: CricketSeasonFee | null }) => {
-          if (row) set({ fees: get().fees.map((f) => f.id === localId ? row : f) });
+          if (!row) return;
+          // Reconcile against the LOCAL row, which may have moved while
+          // the insert was in flight — the window is exactly when a
+          // payment toast's Undo gets tapped:
+          //  • local row GONE (Undo deleted it): the insert still landed
+          //    server-side, and the delete Undo issued targeted the local
+          //    id, which the server never had. Delete the server row, or
+          //    the "undone" payment reappears on the next reload.
+          //  • local row EDITED (Undo restoring a previous amount, or a
+          //    quick correction): the local row is the truth — push its
+          //    values to the server row and keep them locally, instead of
+          //    the swap overwriting them with the inserted values.
+          const local = get().fees.find((f) => f.id === localId);
+          if (!local) {
+            supabase?.from('cricket_season_fees').delete().eq('id', row.id).then(() => {});
+            return;
+          }
+          const diverged = local.amount_paid !== amountPaid
+            || local.paid_date !== today
+            || local.marked_by !== by;
+          if (diverged) {
+            supabase?.from('cricket_season_fees')
+              .update({ amount_paid: local.amount_paid, paid_date: local.paid_date, marked_by: local.marked_by })
+              .eq('id', row.id)
+              .then(() => {});
+          }
+          set({
+            fees: get().fees.map((f) => f.id === localId
+              ? { ...row, amount_paid: local.amount_paid, paid_date: local.paid_date, marked_by: local.marked_by }
+              : f),
+          });
         });
     }
   },
