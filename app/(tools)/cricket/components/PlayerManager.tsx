@@ -1302,6 +1302,16 @@ export default function PlayerManager() {
                             <span className="sr-only">Vice-captain</span>
                           </span>
                         )}
+                        {/* Your own row is only sorted first today — nothing
+                            SAYS it's you. Same quiet chip as C/VC. Identity
+                            comes from myCricketPlayer (account link, then
+                            email), never a name match. */}
+                        {p.id === myPlayer?.id && (
+                          <span className="flex-shrink-0 inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] leading-none font-bold"
+                            style={{ color: 'var(--muted)', background: 'var(--fill)' }}>
+                            You
+                          </span>
+                        )}
                       </div>
                       {/* ONE quiet metadata line — role in its colour, then
                           handedness and admin as muted text. */}

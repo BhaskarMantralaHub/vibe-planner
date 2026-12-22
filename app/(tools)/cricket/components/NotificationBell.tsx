@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import { Drawer, DrawerHandle, DrawerHeader, DrawerTitle, DrawerBody } from '@/components/ui';
 import { Bell } from 'lucide-react';
 
 function timeAgo(dateStr: string): string {
@@ -24,8 +24,6 @@ export default function NotificationBell() {
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState({ top: 0, right: 0 });
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -74,28 +72,10 @@ export default function NotificationBell() {
     setOpen(false);
   };
 
-  const handleOpen = () => {
-    if (open) { setOpen(false); return; }
-    if (btnRef.current) {
-      const rect = btnRef.current.getBoundingClientRect();
-      setPos({ top: rect.bottom + 8, right: Math.max(8, window.innerWidth - rect.right) });
-    }
-    setOpen(true);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
-  }, [open]);
-
   return (
     <>
       <button
-        ref={btnRef}
-        onClick={handleOpen}
+        onClick={() => setOpen((v) => !v)}
         className="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[var(--text)] transition-colors active:bg-[var(--hover-bg)]"
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
         title="Notifications"
@@ -109,48 +89,51 @@ export default function NotificationBell() {
         )}
       </button>
 
-      {open && createPortal(
-        <>
-          <div className="fixed inset-0 z-[98]" onClick={() => setOpen(false)} />
-          <div
-            className="fixed z-[99] w-[300px] max-h-[400px] rounded-2xl overflow-hidden shadow-2xl"
-            style={{ top: pos.top, right: pos.right, background: 'var(--card)', border: '1px solid var(--border)' }}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
-              <h4 className="text-[14px] font-bold text-[var(--text)]">Notifications</h4>
-              {notifications.length > 0 && (
-                <button onClick={handleClear}
-                  className="text-[11px] font-semibold cursor-pointer" style={{ color: 'var(--red)' }}>
-                  Clear all
-                </button>
-              )}
-            </div>
-            <div className="overflow-y-auto max-h-[340px]">
-              {notifications.length === 0 ? (
-                <div className="py-10 text-center">
-                  <p className="text-[13px] text-[var(--muted)]">All caught up!</p>
-                </div>
-              ) : (
-                notifications.slice(0, 30).map((n) => (
-                  <button
-                    key={n.id}
-                    onClick={() => handleNotificationClick(n.id, n.post_id, n.type)}
-                    className="w-full flex items-start gap-2.5 px-4 py-3 text-left cursor-pointer hover:bg-[var(--hover-bg)] transition-colors"
-                    style={{ background: n.is_read ? 'transparent' : 'color-mix(in srgb, var(--cricket) 6%, transparent)' }}
-                  >
-                    <div className="mt-1.5 w-2 h-2 rounded-full shrink-0" style={{ background: n.is_read ? 'transparent' : 'var(--cricket)' }} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[13px] text-[var(--text)] leading-snug">{n.message}</p>
-                      <p className="text-[11px] text-[var(--dim)] mt-0.5">{timeAgo(n.created_at)}</p>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
+      {/* The panel is a bottom sheet (shared vaul Drawer, same as the duty
+          sheets), not a popover: the old popover closed on ANY scroll — its
+          own close-on-scroll listener — so on iPhone it vanished mid-read
+          the moment the list moved. The sheet has its own scroll container
+          and stays up until it is dismissed or a notification is tapped. */}
+      <Drawer open={open} onOpenChange={setOpen}>
+        <DrawerHandle />
+        <DrawerHeader>
+          <div className="flex items-center justify-between">
+            {/* The DrawerTitle IS the visible heading (not-sr-only overrides
+                the shared component's hidden default): a separate visible
+                <h4> alongside the sr-only title made screen readers announce
+                "Notifications" twice. */}
+            <DrawerTitle className="not-sr-only text-[14px] font-bold text-[var(--text)]">Notifications</DrawerTitle>
+            {notifications.length > 0 && (
+              <button onClick={handleClear}
+                className="inline-flex min-h-11 items-center px-3 -mr-3 text-[11px] font-semibold cursor-pointer" style={{ color: 'var(--red)' }}>
+                Clear all
+              </button>
+            )}
           </div>
-        </>,
-        document.body,
-      )}
+        </DrawerHeader>
+        <DrawerBody className="px-0 pt-0 space-y-0">
+          {notifications.length === 0 ? (
+            <div className="py-10 text-center">
+              <p className="text-[13px] text-[var(--muted)]">All caught up!</p>
+            </div>
+          ) : (
+            notifications.slice(0, 30).map((n) => (
+              <button
+                key={n.id}
+                onClick={() => handleNotificationClick(n.id, n.post_id, n.type)}
+                className="w-full flex items-start gap-2.5 px-4 py-3 text-left cursor-pointer hover:bg-[var(--hover-bg)] transition-colors"
+                style={{ background: n.is_read ? 'transparent' : 'color-mix(in srgb, var(--cricket) 6%, transparent)' }}
+              >
+                <div className="mt-1.5 w-2 h-2 rounded-full shrink-0" style={{ background: n.is_read ? 'transparent' : 'var(--cricket)' }} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] text-[var(--text)] leading-snug">{n.message}</p>
+                  <p className="text-[11px] text-[var(--dim)] mt-0.5">{timeAgo(n.created_at)}</p>
+                </div>
+              </button>
+            ))
+          )}
+        </DrawerBody>
+      </Drawer>
     </>
   );
 }
