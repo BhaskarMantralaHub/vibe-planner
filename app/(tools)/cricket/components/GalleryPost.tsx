@@ -8,6 +8,7 @@ import { Heart, MessageCircle, Ellipsis, Send, X, Pencil, Trash2, Maximize2 } fr
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Drawer, DrawerHandle, DrawerTitle, DrawerBody } from '@/components/ui';
 import { extractTaggedIds } from '../lib/mentions';
+import { myCricketPlayer } from '../lib/my-player';
 import { isVideoUrl, videoPosterSrc, videoPosterUrl } from '../lib/media';
 import { haptic } from '@/lib/haptics';
 
@@ -605,11 +606,12 @@ export default function GalleryPostCard({
   const authorPlayer = players.find((p) => p.email && p.name === post.posted_by);
   const visibleComments = showAllComments ? comments : comments.slice(-2);
 
-  // Resolve current user's player — match by email first, then by name containing auth display name
-  const myEmail = user?.email?.toLowerCase();
+  // Resolve current user's player — the shared helper (account link first,
+  // then confirmed email). Never a NAME match: with two Venkats on the team
+  // a partial-name fallback can pick the wrong person. The auth display
+  // name below is only a label for viewers with no player record.
   const myAuthName = user?.user_metadata?.full_name;
-  const myPlayer = players.find((p) => p.is_active && myEmail && p.email?.toLowerCase() === myEmail)
-    ?? (myAuthName ? players.find((p) => p.is_active && p.name.toLowerCase().includes(myAuthName.toLowerCase())) : undefined);
+  const myPlayer = myCricketPlayer(players, user) ?? undefined;
   const myName = myPlayer?.name ?? myAuthName ?? null;
 
   /**
@@ -652,8 +654,9 @@ export default function GalleryPostCard({
 
   const handleComment = () => {
     if (!user || !commentText.trim()) return;
-    const userEmail = user.email?.toLowerCase();
-    const commentPlayer = players.find((p) => p.is_active && (p.email?.toLowerCase() === userEmail || p.user_id === user.id));
+    // Same shared helper — the old find() OR-ed email and user_id in one
+    // pass, so an earlier row's email match could beat the account link.
+    const commentPlayer = myCricketPlayer(players, user);
     const commentBy = commentPlayer?.name ?? user.user_metadata?.full_name ?? user.email ?? 'Unknown';
     addGalleryComment(post.id, user.id, commentBy, commentText.trim());
     setCommentText('');

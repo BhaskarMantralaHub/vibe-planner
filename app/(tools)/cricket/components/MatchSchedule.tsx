@@ -61,7 +61,7 @@ type ScheduleTab = 'upcoming' | 'completed' | 'deleted';
 // both nullable since the sync may not have populated them yet (or the toss
 // line is missing from older cricclubs scorecards).
 type CricclubsMeta = {
-  scorecard_url: string;
+  scorecard_url: string | null;
   toss_winner: string | null;
   toss_decision: 'bat' | 'bowl' | null;
   player_of_match: string | null;
@@ -162,7 +162,7 @@ function addToCalendar(match: Match) {
   toast.success('Calendar event downloaded');
 }
 
-function addAllToCalendar(matches: Match[]) {
+function addAllToCalendar(matches: Match[], seasonName: string) {
   // Filter out TBD matches — they have no date to schedule
   const schedulable = matches.filter((m) => m.match_date);
   if (schedulable.length === 0) {
@@ -197,7 +197,7 @@ function addAllToCalendar(matches: Match[]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'srm-spring-2026-schedule.ics';
+  a.download = `${getTeamCode().toLowerCase()}-${seasonName.toLowerCase().replace(/\s+/g, '-')}-schedule.ics`;
   a.click();
   URL.revokeObjectURL(url);
   toast.success(`${matches.length} matches added to calendar`);
@@ -1061,7 +1061,10 @@ export default function MatchSchedule() {
         toss_decision: 'bat' | 'bowl' | null;
         player_of_match: string | null;
       }[]) {
-        if (!m.match_date || !m.scorecard_url) continue;
+        // Only the date is required. Requiring the scorecard URL here also
+        // dropped the toss and Player of the Match for any match whose
+        // scorecard link the sync had not populated.
+        if (!m.match_date) continue;
         const opponent = m.team_a === cricclubsMyName ? m.team_b : m.team_a;
         map.set(`${m.match_date}|${normalize(opponent)}`, {
           scorecard_url: m.scorecard_url,
@@ -1435,7 +1438,7 @@ export default function MatchSchedule() {
               page actions on Expenses, Sponsors and Umpiring. */}
           <div className="flex items-center gap-2 px-1">
             <Button variant="primary" brand="cricket" size="sm" className="h-9 min-w-[140px] justify-center gap-1.5 px-3 text-[13px]"
-              onClick={() => addAllToCalendar(upcoming)}>
+              onClick={() => addAllToCalendar(upcoming, seasonName)}>
               <CalendarPlus size={16} aria-hidden />
               Add to Calendar
             </Button>
@@ -1508,7 +1511,7 @@ export default function MatchSchedule() {
                             onMenuOpen={setOpenMenu}
                             openMenuId={openMenu}
                             menuBtnRef={menuBtnRef}
-                            scorecardUrl={meta?.scorecard_url}
+                            scorecardUrl={meta?.scorecard_url ?? undefined}
                             tossWinner={meta?.toss_winner ?? null}
                             tossDecision={meta?.toss_decision ?? null}
                             playerOfMatch={meta?.player_of_match ?? null}

@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { isCloudMode } from '@/lib/supabase/client';
 import { seasonRoster, billableRoster } from './lib/season-roster';
+import { myCricketPlayer } from './lib/my-player';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Users, Receipt, Banknote, PiggyBank, ArrowDownToLine, Lock, LockOpen } from 'lucide-react';
 import { toast } from 'sonner';
@@ -464,7 +465,13 @@ function CricketDashboard() {
   const feeAmount = season?.fee_amount ?? 60;
   const seasonExpensesList = expenses.filter((e) => e.season_id === selectedSeasonId && !e.deleted_at);
   const seasonFees = fees.filter((f) => f.season_id === selectedSeasonId);
-  const feesPaid = seasonFees.filter((f) => Number(f.amount_paid) >= feeAmount).length;
+  // Counted over the BILLABLE ROSTER, exactly like FeeTracker's paidCount —
+  // counting every fee row let an off-roster payer inflate this tile past
+  // what the Fees tab shows for the same season.
+  const feeMap = new Map(seasonFees.map((f) => [f.player_id, f]));
+  const feesPaid = activePlayers.filter(
+    (p) => Number(feeMap.get(p.id)?.amount_paid ?? 0) >= feeAmount,
+  ).length;
 
   /**
    * Pool position for this season, INCLUDING whatever carried over.
@@ -559,9 +566,9 @@ function CricketDashboard() {
       {/* Header — greeting + pulse */}
       {(() => {
         const hour = new Date().getHours();
-        // Find current user's player record by email (not user_id — admin owns unlinked records)
-        const userEmail = user?.email?.toLowerCase();
-        const myPlayer = players.find((p) => p.is_active && p.email?.toLowerCase() === userEmail);
+        // Which player record is the viewer — the shared helper (account
+        // link first, then confirmed email), not an email-only match.
+        const myPlayer = myCricketPlayer(players, user);
         const firstName = myPlayer?.name?.split(' ')[0]
           || (user?.user_metadata?.full_name as string)?.split(' ')[0]
           || '';

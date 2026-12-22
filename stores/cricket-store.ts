@@ -870,9 +870,13 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     const newSeason: CricketSeason = {
       id: localId, user_id: userId, ...data, season_type: data.season_type as CricketSeason['season_type'],
       share_token: genId(), fee_amount: 60, is_active: true, created_at: now, updated_at: now,
-      // A brand-new season has no cricclubs league until MTCA publishes one,
-      // and nothing carried forward until an admin sets it.
-      cricclubs_league_id: null, opening_balance: 0,
+      // A brand-new season has no cricclubs league until MTCA publishes one.
+      // opening_balance stays NULL — null means "derive the carry-forward
+      // live from the previous season"; 0 would FREEZE it at nothing, the
+      // client-side copy of the DB DEFAULT 0 bug (see
+      // docs/opening-balance-default-fix.sql). Cloud mode replaces this row
+      // with the server's (also NULL); local mode must not freeze it either.
+      cricclubs_league_id: null, opening_balance: null,
     };
     set({ seasons: [newSeason, ...get().seasons], selectedSeasonId: localId });
 

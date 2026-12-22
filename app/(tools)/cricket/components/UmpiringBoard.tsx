@@ -19,6 +19,7 @@ import {
 } from '@/lib/duty-share';
 import { getTeamName } from '../lib/constants';
 import { seasonRoster } from '../lib/season-roster';
+import { myCricketPlayer } from '../lib/my-player';
 import { useSeasonEditable } from '../lib/use-season-editable';
 import PlayerAvatar from './PlayerAvatar';
 import DutyAssignSheet from './DutyAssignSheet';
@@ -164,15 +165,14 @@ export default function UmpiringBoard() {
   }, [selectedSeasonId, loadDuties]);
 
   /**
-   * Which player row is me — resolved by case-insensitive EMAIL, matching the
-   * eight other places in the app. `user_id` is only backfilled
-   * opportunistically, so a user_id-only lookup silently excludes real players.
+   * Which player row is me — the shared helper (account link first, then
+   * confirmed email). Email alone locked out players whose row is linked by
+   * account but carries no email, so they could not tap "I'll do it".
    */
-  const myPlayer = useMemo(() => {
-    const email = user?.email?.toLowerCase().trim();
-    if (!email) return null;
-    return players.find((p) => p.is_active && p.email?.toLowerCase().trim() === email) ?? null;
-  }, [players, user?.email]);
+  const myPlayer = useMemo(
+    () => myCricketPlayer(players, user),
+    [players, user],
+  );
 
   const playersById = useMemo(
     () => new Map(players.map((p) => [p.id, p])),

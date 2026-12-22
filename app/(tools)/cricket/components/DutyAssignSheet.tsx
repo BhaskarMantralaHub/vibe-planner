@@ -6,6 +6,8 @@ import { Check } from 'lucide-react';
 import PlayerAvatar from './PlayerAvatar';
 import { ROLE_META } from '../lib/player-roles';
 import { useUmpiringStore } from '@/stores/umpiring-store';
+import { useCricketStore } from '@/stores/cricket-store';
+import { seasonRoster } from '../lib/season-roster';
 import type { CricketPlayer, CricketUmpiringDuty } from '@/types/cricket';
 
 /**
@@ -38,6 +40,15 @@ export default function DutyAssignSheet({ duty, players, adminName, onClose }: D
     setQuery('');
   }, [duty]);
 
+  const { seasonPlayers, selectedSeasonId } = useCricketStore();
+  // "Guest" in this sheet means the SEASON fact — not counted toward THIS
+  // season's target — read from the roster join, not the player row's
+  // record-level walk-in flag.
+  const season = useMemo(
+    () => seasonRoster(players, seasonPlayers, selectedSeasonId),
+    [players, seasonPlayers, selectedSeasonId],
+  );
+
   const roster = useMemo(() => {
     const active = players.filter((p) => p.is_active);
     const q = query.trim().toLowerCase();
@@ -45,9 +56,9 @@ export default function DutyAssignSheet({ duty, players, adminName, onClose }: D
     // Guests last: they can hold a duty but don't count toward the target, so
     // they shouldn't be the first thing an admin's thumb lands on.
     return [...filtered].sort(
-      (a, b) => Number(a.is_guest) - Number(b.is_guest) || a.name.localeCompare(b.name),
+      (a, b) => Number(season.isGuest(a.id)) - Number(season.isGuest(b.id)) || a.name.localeCompare(b.name),
     );
-  }, [players, query]);
+  }, [players, query, season]);
 
   const isClosedOut = duty?.status === 'completed' || duty?.status === 'no_show';
   const title = isClosedOut ? 'Who stood?' : duty?.assigned_player_id ? 'Change umpire' : 'Assign umpire';
@@ -114,7 +125,7 @@ export default function DutyAssignSheet({ duty, players, adminName, onClose }: D
               const detail = [
                 ROLE_META[p.player_role ?? '']?.label,
                 p.jersey_number != null ? `#${p.jersey_number}` : null,
-                p.is_guest ? 'Guest' : null,
+                season.isGuest(p.id) ? 'Guest' : null,
               ].filter(Boolean).join(' · ');
               return (
                 <li key={p.id} role="option" aria-selected={isSel}>

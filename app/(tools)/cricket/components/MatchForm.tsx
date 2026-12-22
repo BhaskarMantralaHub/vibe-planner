@@ -34,6 +34,9 @@ export default function MatchForm({ open, onClose, onSubmit, initialData }: Matc
       setMatchDate(initialData.match_date ?? '');  // null (TBD) → empty string for form
       setMatchTime(initialData.match_time);
       setVenue(initialData.venue);
+      // Load the saved type — without this, editing a Semi Final or Final
+      // silently saved it back as a League match.
+      setMatchType(initialData.match_type);
       setIsHome(initialData.is_home ?? null);
       setUmpire(initialData.umpire || '');
       setNotes(initialData.notes || '');
@@ -43,6 +46,7 @@ export default function MatchForm({ open, onClose, onSubmit, initialData }: Matc
       setMatchDate('');
       setMatchTime('10:00');
       setVenue('');
+      setMatchType('league');
       setIsHome(null);
       setUmpire('');
       setNotes('');

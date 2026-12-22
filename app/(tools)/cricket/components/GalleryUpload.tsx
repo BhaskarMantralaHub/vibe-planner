@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { compressGalleryImage } from '../lib/image';
 import { isVideoFile, isSupportedVideoFile, videoExtensionForFile, videoContentTypeForFile, videoPosterSrc, videoPosterUrl, MAX_VIDEO_SIZE_BYTES } from '../lib/media';
 import { extractTaggedIds } from '../lib/mentions';
+import { myCricketPlayer } from '../lib/my-player';
 
 import {
   readDraftCaption, saveDraftCaption, saveDraftPhotos, loadDraftPhotos, clearGalleryDraft,
@@ -320,9 +321,9 @@ export default function GalleryUpload({ open, onClose }: { open: boolean; onClos
       photoUrls.push(`${urlData.publicUrl}?t=${Date.now()}`);
     }
 
-    // Find current user's player name
-    const userEmail = user.email?.toLowerCase();
-    const myPlayer = activePlayers.find((p) => p.email?.toLowerCase() === userEmail);
+    // Find current user's player name — the shared helper (account link
+    // first, then confirmed email), not an email-only match.
+    const myPlayer = myCricketPlayer(activePlayers, user);
     const postedBy = myPlayer?.name ?? user.user_metadata?.full_name ?? user.email ?? 'Unknown';
 
     // Extract tagged player IDs from @mentions in caption
