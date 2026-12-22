@@ -15,7 +15,6 @@ import { Mail, Badge as BadgeIcon, Copy, Pencil, Camera, X, Crown, ShieldCheck, 
 import { MdSportsCricket } from 'react-icons/md';
 import { GiTennisBall } from 'react-icons/gi';
 import { PLAYER_ROLES, BATTING_STYLES, BOWLING_STYLES, SHIRT_SIZES } from '../lib/constants';
-import { cn } from '@/lib/utils';
 import { Text } from '@/components/ui';
 import { toast } from 'sonner';
 import { getSupabaseClient } from '@/lib/supabase/client';
@@ -556,10 +555,9 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
             </div>
           )}
 
-          {/* You owe — OWN PROFILE ONLY. The Season Fee block below shows
-              to anyone (it's the team's collection picture); what you owe
-              across fee + splits is personal, so this block exists only
-              when the profile is yours. */}
+          {/* You owe — OWN PROFILE ONLY. What you owe across fee + splits
+              is personal, so this block — the profile's only fee display —
+              exists only when the profile is yours. */}
           {isOwnProfile && currentSeason && (
             <div>
               <Text as="h4" size="xs" weight="semibold" color="muted" uppercase tracking="wider" className="mb-2">
@@ -573,6 +571,11 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
                       {feeStatus === 'paid'
                         ? 'Paid in full'
                         : `${formatCurrency(feeAmount - totalPaid)} still to pay`}
+                      <span className="ml-1.5 text-[12px] font-normal text-[var(--muted)]">
+                        {feeStatus === 'paid'
+                          ? formatCurrency(feeAmount)
+                          : `${formatCurrency(totalPaid)} / ${formatCurrency(feeAmount)}`}
+                      </span>
                     </Text>
                   </div>
                 )}
@@ -592,43 +595,6 @@ export default function PlayerProfile({ player, open, onOpenChange }: Props) {
             </div>
           )}
 
-          {currentSeason && feeStatus && (
-            <div>
-              <Text as="h4" size="xs" weight="semibold" color="muted" uppercase tracking="wider" className="mb-2">
-                Season Fee &mdash; {currentSeason.name}
-              </Text>
-              <div
-                className={cn(
-                  'flex items-center justify-between px-3 py-2.5 rounded-xl border',
-                  feeStatus === 'paid' && 'bg-[var(--green)]/5 border-[var(--green)]/20',
-                  feeStatus === 'partial' && 'bg-[var(--orange)]/5 border-[var(--orange)]/20',
-                  feeStatus === 'unpaid' && 'bg-[var(--red)]/5 border-[var(--red)]/20',
-                )}
-              >
-                <div>
-                  <span className={cn(
-                    'text-[13px] font-bold',
-                    feeStatus === 'paid' && 'text-[var(--green)]',
-                    feeStatus === 'partial' && 'text-[var(--orange)]',
-                    feeStatus === 'unpaid' && 'text-[var(--red)]',
-                  )}>
-                    {feeStatus === 'paid' ? 'Paid' : feeStatus === 'partial' ? 'Partial' : 'Unpaid'}
-                  </span>
-                  {feeStatus === 'partial' && (
-                    <span className="text-[12px] text-[var(--muted)] ml-1.5">
-                      ${totalPaid} / ${feeAmount}
-                    </span>
-                  )}
-                </div>
-                <span className="text-[14px] font-bold text-[var(--text)]">
-                  ${feeStatus === 'paid' ? feeAmount : feeStatus === 'partial' ? totalPaid : 0}
-                  {feeStatus !== 'paid' && (
-                    <span className="text-[12px] text-[var(--muted)] font-normal"> / ${feeAmount}</span>
-                  )}
-                </span>
-              </div>
-            </div>
-          )}
         </div>
           </>
         )}

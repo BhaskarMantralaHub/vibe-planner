@@ -17,7 +17,7 @@ import {
   computeChances,
   type AvailabilityRow as ChanceAvailabilityRow,
 } from '../../chances/lib/computeChances';
-import { ChartColumnBig, Star, Hand, ListOrdered, Table2 } from 'lucide-react';
+import { ChartColumnBig, Star, Hand, ListOrdered, Table2, LocateFixed } from 'lucide-react';
 import { MdSportsCricket } from 'react-icons/md';
 import { GiTennisBall } from 'react-icons/gi';
 import SeasonSelector from '../../components/SeasonSelector';
@@ -1043,8 +1043,9 @@ export default function LeagueStatsView() {
               <button
                 type="button"
                 onClick={jumpToMe}
-                className="mr-1 flex h-11 cursor-pointer items-center rounded-full px-3 text-[13px] font-semibold text-[var(--cricket)] transition-colors active:bg-[var(--hover-bg)]"
+                className="mr-1 flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--text)] transition-colors active:bg-[var(--hover-bg)]"
               >
+                <LocateFixed size={15} aria-hidden className="text-[var(--cricket)]" />
                 Jump to me
               </button>
             )}

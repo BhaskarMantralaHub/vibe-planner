@@ -13,6 +13,7 @@ import UmpireIcon from '@/components/icons/UmpireIcon';
 import { toast } from 'sonner';
 import { buildSquadPollText, buildMatchReminderText } from '@/lib/duty-share';
 import { computeMatchPerformers } from '../lib/match-performers';
+import PlayerAvatar from '../league-stats/components/PlayerAvatar';
 import MatchForm from './MatchForm';
 import ResultForm from './ResultForm';
 import CricketFab from './CricketFab';
@@ -888,13 +889,17 @@ function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef
       )}
 
       {performers && performers.length > 0 && (
-        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
-          <Text as="p" size="xs" weight="semibold" color="muted" className="mb-1">Top performers</Text>
-          <ul className="flex flex-col gap-1">
+        <div
+          className="mt-3 rounded-xl px-3 py-2.5"
+          style={{ background: 'color-mix(in srgb, var(--cricket) 7%, var(--surface))' }}
+        >
+          <Text as="p" size="xs" weight="semibold" color="muted" className="mb-1.5">Top performers</Text>
+          <ul className="flex flex-col gap-1.5">
             {performers.map((p) => (
-              <li key={p.rank} className="flex items-baseline gap-2 text-[13px]">
-                <span className="font-medium text-[var(--text)]">{p.name}</span>
-                <span className="ml-auto tabular-nums text-[var(--muted)]">{p.stat}</span>
+              <li key={p.rank} className="flex items-center gap-2.5 text-[13px]">
+                <PlayerAvatar name={p.name} size={24} />
+                <span className="min-w-0 truncate font-medium text-[var(--text)]">{p.name}</span>
+                <span className="ml-auto flex-shrink-0 font-semibold tabular-nums text-[var(--text)]">{p.stat}</span>
               </li>
             ))}
           </ul>
@@ -1569,12 +1574,12 @@ export default function MatchSchedule() {
               hero rather than inside it. Solid brand blue, the same as the
               page actions on Expenses, Sponsors and Umpiring. */}
           <div className="flex items-center gap-2 px-1">
-            <Button variant="primary" brand="cricket" size="sm" className="h-9 min-w-[140px] justify-center gap-1.5 px-3 text-[13px]"
+            <Button variant="primary" brand="cricket" size="sm" className="h-9 min-w-[140px] justify-center gap-1.5 rounded-full px-3 text-[13px]"
               onClick={() => addAllToCalendar(upcoming, seasonName)}>
               <CalendarPlus size={16} aria-hidden />
               Add to Calendar
             </Button>
-            <Button variant="primary" brand="cricket" size="sm" className="h-9 min-w-[140px] justify-center gap-1.5 px-3 text-[13px]"
+            <Button variant="primary" brand="cricket" size="sm" className="h-9 min-w-[140px] justify-center gap-1.5 rounded-full px-3 text-[13px]"
               aria-label="Share schedule as PDF"
               onClick={() => exportSchedulePDF(upcoming, completed, seasonName).catch((e) => { console.error('[schedule] PDF export failed:', e); toast.error('Failed to generate PDF'); })}>
               <Share size={16} aria-hidden />
