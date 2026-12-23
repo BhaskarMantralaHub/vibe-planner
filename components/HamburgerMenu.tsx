@@ -25,7 +25,7 @@ const strip = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
  * 1. An exact child match on its query param (`?view=fees`, `?tab=roster`),
  *    falling back to the hash, which the dashboard and Matches still write.
  * 2. Else a tool with NO children on this path. Two leaves share /cricket
- *    (Home, Roster) and both name a view, so a leaf is current only when
+ *    (Home, Team) and both name a view, so a leaf is current only when
  *    the URL names ITS view — param first, then the hash. With no view
  *    named, the first leaf on the path wins: Home, the default view.
  * 3. Else the first child on this path — a section page with no tab in the

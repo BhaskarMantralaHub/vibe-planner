@@ -10,7 +10,7 @@ const WELCOME_TEMPLATES = [
   (name: string) => `The squad grows! ${name} joins the Sunrisers family`,
   (name: string) => `${name} has entered the arena! Welcome to Sunrisers Manteca`,
   (name: string) => `New player alert! Welcome ${name} to the team`,
-  (name: string) => `${name} just leveled up our roster! Welcome to the squad`,
+  (name: string) => `${name} just leveled up our team! Welcome to the squad`,
   (name: string) => `Say hello to our newest Sunriser — ${name}! Let's go`,
 ];
 

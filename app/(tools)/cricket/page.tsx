@@ -203,16 +203,16 @@ export function SummaryStats({
       destination: 'expenses',
     },
     {
-      // "Roster" + Users icon — one vocabulary with the dock and hamburger.
+      // "Team" + Users icon — one vocabulary with the dock and hamburger.
       // The tile counts this season's roster, so the name is also accurate.
-      label: 'Roster',
+      label: 'Team',
       value: String(animPlayers),
       exactValue: String(playerCount),
       // Neutral: the accent is reserved for actions, and this is a count.
       color: 'var(--text)',
       icon: <Users size={16} />,
       target: 'players',
-      destination: 'the roster',
+      destination: 'the team',
     },
   ];
 

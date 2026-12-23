@@ -332,8 +332,8 @@ export default function FeeTracker() {
     return (
       <EmptyState
         icon={<Wallet size={36} style={{ color: 'var(--cricket)' }} />}
-        title="Nobody on this season's roster"
-        description="Add players to the season roster to start tracking fees"
+        title="Nobody on this season's team"
+        description="Add players to this season's team to start tracking fees"
         brand="cricket"
       />
     );
@@ -355,7 +355,7 @@ export default function FeeTracker() {
           nearly the same words) as the Umpiring board's banner. */}
       {!me && (
         <Alert variant="info">
-          Your account isn&apos;t linked to a player yet, so your own fee status can&apos;t be shown. Ask an admin to add your email to the roster.
+          Your account isn&apos;t linked to a player yet, so your own fee status can&apos;t be shown. Ask an admin to add your email to the team.
         </Alert>
       )}
 

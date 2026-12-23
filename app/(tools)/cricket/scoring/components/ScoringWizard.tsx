@@ -370,7 +370,7 @@ export default function ScoringWizard({ onComplete, onBack }: { onComplete: () =
                 className="mt-1"
               />
             </div>
-            <Label uppercase>Select from roster</Label>
+            <Label uppercase>Select from team</Label>
             <div className="space-y-2">
               {activePlayers.map((p) => (
                 <PlayerPickerRow
@@ -428,7 +428,7 @@ export default function ScoringWizard({ onComplete, onBack }: { onComplete: () =
                 className="mt-1"
               />
             </div>
-            <Label uppercase>Select from roster</Label>
+            <Label uppercase>Select from team</Label>
             <div className="space-y-2">
               {activePlayers.filter((p) => !teamASelectedIds.has(p.id)).map((p) => (
                 <PlayerPickerRow

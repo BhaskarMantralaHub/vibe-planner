@@ -492,7 +492,7 @@ export default function UmpiringBoard() {
         options={[
           { key: 'upcoming', label: 'Upcoming' },
           { key: 'completed', label: 'Done' },
-          { key: 'roster', label: 'Roster' },
+          { key: 'roster', label: 'Team' },
         ]}
         active={tab}
         onChange={(k) => setTab(k as Tab)}
@@ -513,7 +513,7 @@ export default function UmpiringBoard() {
             {!myPlayer && (
               <Alert variant="info">
                 Your account isn&apos;t linked to a player yet, so you can&apos;t sign up for
-                duties. Ask an admin to add your email to the roster.
+                duties. Ask an admin to add your email to the team.
               </Alert>
             )}
 

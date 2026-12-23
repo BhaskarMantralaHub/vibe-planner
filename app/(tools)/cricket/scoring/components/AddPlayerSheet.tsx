@@ -114,7 +114,7 @@ function AddPlayerSheet({
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search roster..."
+          placeholder="Search team..."
           brand="cricket"
           className="mb-3"
         />
@@ -124,7 +124,7 @@ function AddPlayerSheet({
           {available.length > 0 && (
             <>
               {availableGuests.length > 0 && (
-                <Text size="2xs" weight="semibold" color="muted" uppercase className="px-1 pt-1 pb-0.5">Roster</Text>
+                <Text size="2xs" weight="semibold" color="muted" uppercase className="px-1 pt-1 pb-0.5">Team</Text>
               )}
               {available.map((p) => (
                 <button

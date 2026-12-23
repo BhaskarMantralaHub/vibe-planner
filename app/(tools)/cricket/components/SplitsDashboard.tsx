@@ -516,7 +516,7 @@ export default function SplitsDashboard() {
           reassurance. Say so instead, same pattern as Umpiring's banner. */}
       {!myPlayer && (
         <Alert variant="info">
-          Your account isn&apos;t linked to a player yet, so your balances can&apos;t be shown. Ask an admin to add your email to the roster.
+          Your account isn&apos;t linked to a player yet, so your balances can&apos;t be shown. Ask an admin to add your email to the team.
         </Alert>
       )}
 

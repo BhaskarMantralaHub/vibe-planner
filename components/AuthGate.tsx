@@ -850,7 +850,7 @@ export function AuthGate({ children, variant = 'toolkit' }: { children: React.Re
                 <div className="mb-5 rounded-xl px-3 py-2.5 text-center"
                   style={{ background: 'color-mix(in srgb, var(--green) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--green) 25%, transparent)' }}>
                   <Text size="sm" weight="medium" style={{ color: 'var(--green)' }}>
-                    You&apos;re on the roster — your player details are already set.
+                    You&apos;re on the team — your player details are already set.
                   </Text>
                 </div>
               )}

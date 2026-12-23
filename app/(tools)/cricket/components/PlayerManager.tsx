@@ -625,7 +625,7 @@ export default function PlayerManager() {
                     <Check size={13} className="text-white" />
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col">
-                    <Text size="xs" weight="semibold" className="leading-tight">Found {name.split(' ')[0]} in your roster</Text>
+                    <Text size="xs" weight="semibold" className="leading-tight">Found {name.split(' ')[0]} in your team</Text>
                     <Text size="2xs" color="muted" className="leading-tight mt-0.5">Profile shared across teams. Assign jersey and designation below.</Text>
                   </div>
                 </div>

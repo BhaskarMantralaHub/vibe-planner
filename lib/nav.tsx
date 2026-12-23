@@ -64,11 +64,11 @@ export const tools: Tool[] = [
     feature: 'cricket',
   },
   {
-    // "Roster", not "Cricket": the destination is the player/team roster.
+    // "Team", not "Cricket": the destination is the player/team roster.
     // "Cricket" implied matches, scoring and stats too — which have their own
     // entries below. Same label as the bottom dock's first item (key stays
     // 'players' there; this is vocabulary, not routing).
-    name: 'Roster',
+    name: 'Team',
     group: 'team',
     /**
      * `?view=players`, NOT a bare `/cricket`.
@@ -181,7 +181,7 @@ export const tools: Tool[] = [
     children: [
       { name: 'Upcoming', href: '/cricket/umpiring?tab=upcoming' },
       { name: 'Done', href: '/cricket/umpiring?tab=completed' },
-      { name: 'Roster', href: '/cricket/umpiring?tab=roster' },
+      { name: 'Team', href: '/cricket/umpiring?tab=roster' },
     ],
     roles: ['cricket', 'admin'],
     feature: 'cricket',

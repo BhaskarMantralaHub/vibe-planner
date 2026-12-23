@@ -40,8 +40,8 @@ describe('lib/nav', () => {
     expect(home!.feature).toBe('cricket');
   });
 
-  it('contains Roster tool (the /cricket hub, renamed from Cricket) with cricket role', () => {
-    const roster = tools.find((t) => t.name === 'Roster');
+  it('contains Team tool (the /cricket hub, renamed from Cricket) with cricket role', () => {
+    const roster = tools.find((t) => t.name === 'Team');
     expect(roster).toBeDefined();
     // MUST carry ?view=players. This assertion used to read `'/cricket'`,
     // which is to say the test enforced the bug: a bare /cricket signals its
@@ -95,8 +95,8 @@ describe('lib/nav', () => {
     }
   });
 
-  it('roster tool also has admin role', () => {
-    const roster = tools.find((t) => t.name === 'Roster');
+  it('team tool also has admin role', () => {
+    const roster = tools.find((t) => t.name === 'Team');
     expect(roster!.roles).toContain('admin');
   });
 
@@ -164,7 +164,7 @@ describe('lib/nav', () => {
       return false;
     });
     const names = visibleForCricket.map((t) => t.name);
-    expect(names).toContain('Roster');
+    expect(names).toContain('Team');
     expect(names).toContain('Matches');
     expect(names).toContain('League Stats');
     expect(names).not.toContain('Vibe Planner');

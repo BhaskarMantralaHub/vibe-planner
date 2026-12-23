@@ -51,7 +51,7 @@ describe('HamburgerMenu — the only navigation', () => {
     // Step 2: read the top-level rows of the first list (sections only, not their pages)
     const top = screen.getAllByRole('list')[0]!;
     const names = Array.from(top.children).map((li) => li.firstElementChild?.textContent?.trim());
-    expect(names).toEqual(['Home', 'Roster', 'Finances', 'Matches', 'Umpiring', 'Moments']);
+    expect(names).toEqual(['Home', 'Team', 'Finances', 'Matches', 'Umpiring', 'Moments']);
   });
 
   it('sections with pages are disclosure buttons; the others are plain links', () => {
@@ -67,7 +67,7 @@ describe('HamburgerMenu — the only navigation', () => {
       .map((li) => li.firstElementChild)
       .filter((el) => el?.tagName === 'A')
       .map((el) => el!.textContent);
-    expect(leafNames).toEqual(['Home', 'Roster', 'Moments']);
+    expect(leafNames).toEqual(['Home', 'Team', 'Moments']);
   });
 
   it('opens with the current section expanded and its current page marked', () => {
@@ -91,7 +91,7 @@ describe('HamburgerMenu — the only navigation', () => {
     expect(pages).toEqual(['Expenses', 'Fees', 'Splits', 'Sponsors']);
   });
 
-  it('tells Finances from Roster on the shared /cricket route', () => {
+  it('tells Finances from Team on the shared /cricket route', () => {
     // Step 1: the dashboard showing Fees via its hash
     openAt('/cricket/', '/cricket/#fees');
     // Step 2: Finances expanded, Fees current
@@ -106,12 +106,12 @@ describe('HamburgerMenu — the only navigation', () => {
     expect(currentPage().map((l) => l.textContent)).toEqual(['Home']);
   });
 
-  it('marks Roster current when the dashboard names the players view', () => {
+  it('marks Team current when the dashboard names the players view', () => {
     // Step 1: the dashboard at ?view=players — two leaves share /cricket,
     // so the named view, not the first leaf, decides who is current
     openAt('/cricket/', '/cricket/?view=players');
     // Step 2: Roster is the current link, not Home
-    expect(currentPage().map((l) => l.textContent)).toEqual(['Roster']);
+    expect(currentPage().map((l) => l.textContent)).toEqual(['Team']);
   });
 
   it('lists League Stats under Matches, not again under More', () => {
