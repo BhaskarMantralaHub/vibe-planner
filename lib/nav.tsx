@@ -1,4 +1,4 @@
-import { Brain, IdCard, ShieldCheck, CalendarRange, Images, HandCoins, Trophy, Wallet, Users } from 'lucide-react';
+import { Brain, IdCard, ShieldCheck, CalendarRange, Images, HandCoins, Trophy, Wallet, Users, Home } from 'lucide-react';
 // MdScoreboard + ChartColumnBig retained only for the commented-out Live Scoring
 // and Practice Stats entries below; restore the imports when re-enabling.
 import UmpireIcon from '@/components/icons/UmpireIcon';
@@ -47,6 +47,22 @@ export const tools: Tool[] = [
   //   roles: ['toolkit', 'admin'],
   //   feature: 'id-tracker',
   // },
+  {
+    // "Home" — the snapshot: the whole season at a glance (record, next
+    // match, last match, umpiring, top performers, money, latest moment)
+    // instead of page-hopping. It is the dashboard's DEFAULT view, so it
+    // sits first in the menu and — like every dashboard entry — names its
+    // view explicitly: a bare /cricket cannot override a view already set
+    // (see the Roster entry below for the full story of that bug).
+    name: 'Home',
+    group: 'team',
+    href: '/cricket?view=home',
+    icon: <Home size={22} />,
+    description: 'The season at a glance.',
+    primary: true,
+    roles: ['cricket', 'admin'],
+    feature: 'cricket',
+  },
   {
     // "Roster", not "Cricket": the destination is the player/team roster.
     // "Cricket" implied matches, scoring and stats too — which have their own
