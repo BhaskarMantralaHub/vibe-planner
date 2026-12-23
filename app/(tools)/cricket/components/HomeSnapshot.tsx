@@ -656,14 +656,17 @@ export default function HomeSnapshot({
     <div>
       {/* Season record & form — the shared component, under the
           greeting. Renders nothing until the season has a completed
-          match. The px-3 wrapper is Home's alone: the component's rows
-          carry only px-1, while every other Home section's content is
-          inset px-4 inside its card (duty card, Top performers, the
-          match hero), so bare the record's text hugged the page edge
-          next to theirs. px-3 here + the component's px-1 = the same
-          px-4 content inset; Matches and Stats render the component
-          bare, as before, and are untouched. */}
-      <div className="px-3">
+          match. The -mx-1 wrapper is Home's alone, and it exists to
+          ALIGN, not inset: the greeting in page.tsx and this block are
+          both children of the same padded page root, so the greeting's
+          text starts at the root's content edge with no extra inset,
+          while the component's rows carry their own px-1 — bare, the
+          record text would sit 4px right of the greeting (and of the
+          SectionHead titles, which add only px-0.5). The negative
+          margin cancels exactly that px-1, so the record text shares
+          the greeting's left edge. Matches and Stats render the
+          component bare, as before, and are untouched. */}
+      <div className="-mx-1">
         {matchesReady
           ? <SeasonRecord {...record} showForm animateNumbers />
           : (
