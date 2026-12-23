@@ -762,20 +762,19 @@ export default function HomeSnapshot({
                   className="relative overflow-hidden rounded-2xl"
                   style={{
                     background: 'color-mix(in srgb, var(--cricket) 6%, var(--card))',
-                    boxShadow: 'var(--card-shadow)',
+                    // The accent is an inset shadow, not an overlaid
+                    // stripe: it paints inside the border box and
+                    // follows the rounded corners, so it can never sit
+                    // on the card's outer edge or clip a corner.
+                    boxShadow: 'inset 4px 0 0 0 var(--cricket), var(--card-shadow)',
                   }}
                 >
-                  <span
-                    aria-hidden
-                    className="absolute inset-y-0 left-0 w-1"
-                    style={{ background: 'var(--cricket)' }}
-                  />
                   <Link
                     href="/cricket/umpiring"
-                    className="block py-3.5 pl-5 pr-12 transition-colors active:bg-[var(--hover-bg)]"
+                    className="block px-4 py-3.5 transition-colors active:bg-[var(--hover-bg)]"
                   >
                     <span
-                      className="mb-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em]"
+                      className="mb-1.5 mr-11 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em]"
                       style={{
                         background: 'color-mix(in srgb, var(--cricket) 13%, transparent)',
                         color: 'var(--cricket)',
