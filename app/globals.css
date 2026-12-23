@@ -579,18 +579,19 @@ code, pre, .font-mono {
   .lb-bar { animation: none; }
 }
 
-/* "Jump to me" flash on the Stats leaderboards — after the jump scrolls
-   the signed-in player's row into view, it tints briefly so the eye lands
-   on it. Applied as a DOM class by the jump handler (the row can be a
-   table <tr> or a list <li> depending on view mode). Table cells paint
-   their background inline, so the cell rule needs !important; the list
-   row's button is transparent, so the <li> tint shows through. The tint
-   is state, not motion — it stays under prefers-reduced-motion. */
-.jump-flash {
-  background: color-mix(in srgb, var(--cricket) 16%, transparent);
+/* The signed-in player's own row on the Stats leaderboards — a soft
+   persistent cricket tint so "you" is findable by scanning the board;
+   there is no jump button. Applied to the row element in both views
+   (list <li> / table <tr>). Table cells paint their background inline,
+   so the cell rule needs !important and mixes over --bg to stay opaque
+   (the frozen cell must hide what scrolls beneath it); the list row's
+   button is transparent, so the <li> tint shows through. The tint is
+   state, not motion — it stays under prefers-reduced-motion. */
+.my-row {
+  background: color-mix(in srgb, var(--cricket) 12%, transparent);
 }
-.jump-flash > td {
-  background: color-mix(in srgb, var(--cricket) 16%, var(--bg)) !important;
+.my-row > td {
+  background: color-mix(in srgb, var(--cricket) 12%, var(--bg)) !important;
 }
 
 /* Page-bottom clearance for cricket pages — see --cricket-content-bottom. */

@@ -44,6 +44,8 @@ export type LeaderboardTableProps<Row> = {
   getPlayer: (row: Row) => { id: string | null; name: string; photoUrl?: string | null };
   /** Player of the Match counts. Same map on every tab. Zero renders nothing. */
   awardsByPlayer?: Map<string, number>;
+  /** The signed-in player's id — their row is tinted (.my-row). */
+  myPlayerId?: string | null;
   defaultSortKey: string;
   onPlayerTap: (playerId: string) => void;
 };
@@ -66,6 +68,7 @@ export default function LeaderboardTable<Row>({
   columns,
   getPlayer,
   awardsByPlayer,
+  myPlayerId,
   defaultSortKey,
   onPlayerTap,
 }: LeaderboardTableProps<Row>): JSX.Element {
@@ -260,6 +263,7 @@ export default function LeaderboardTable<Row>({
               // zebra — the page ground, like a native grouped list.
               const rowBg = 'var(--bg)';
               const rowKey = player.id ?? player.name;
+              const isMe = myPlayerId != null && player.id === myPlayerId;
               return (
                 <tr
                   key={rowKey}
@@ -294,6 +298,9 @@ export default function LeaderboardTable<Row>({
                       : undefined
                   }
                   className={
+                    // .my-row repaints the cells via CSS (they paint their
+                    // background inline, so the rule carries !important).
+                    (isMe ? 'my-row ' : '') +
                     'animate-table-row-in ' +
                     (tappable
                       ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cricket)]/60'
