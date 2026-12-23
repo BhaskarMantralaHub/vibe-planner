@@ -8,7 +8,10 @@ import { EmptyState } from '@/components/ui';
 
 export default function CategoryDonut() {
   const { expenses, selectedSeasonId } = useCricketStore();
-  const seasonExpenses = expenses.filter((e) => e.season_id === selectedSeasonId);
+  // Tombstone-filtered like every other season money read (ExpenseList,
+  // computeSeasonPool): a deleted expense is not spending, and leaving
+  // it in would set this breakdown against the pool hero's Spent figure.
+  const seasonExpenses = expenses.filter((e) => e.season_id === selectedSeasonId && !e.deleted_at);
   const breakdown = getCategoryBreakdown(seasonExpenses);
 
   if (breakdown.length === 0) return (

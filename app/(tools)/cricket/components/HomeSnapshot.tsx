@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronRight, Heart, MessageCircle } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Text, Skeleton } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
@@ -19,9 +19,11 @@ import {
   type CricclubsMeta,
 } from './MatchSchedule';
 import { computeMatchPerformers, type MatchPerformer } from '../lib/match-performers';
-import { formatCurrency } from '../lib/utils';
+import { buildMatchRecap } from '../lib/match-recap';
 import { myCricketPlayer } from '../lib/my-player';
-import { isVideoUrl, videoPosterSrc, videoPosterUrl } from '../lib/media';
+import { PoolFundHero } from './ExpenseList';
+import CategoryDonut from './CategoryDonut';
+import GalleryPostCard from './GalleryPost';
 import PlayerAvatar from '../league-stats/components/PlayerAvatar';
 import LeaderboardList, { type LeaderboardEntry } from '../league-stats/components/LeaderboardList';
 import {
@@ -61,7 +63,10 @@ import type { GalleryPost } from '@/types/cricket';
  * for the matches, computeMatchPerformers for the last match's Top
  * performers, the umpiring store for duties, seasonAggregates +
  * computeCatches + the shared comparators for the leaders, and the
- * dashboard's own pool/fees computation for Money (passed in as props).
+ * dashboard's computeSeasonPool figures for Money (passed in as props),
+ * which the block renders through the Expenses page's own PoolFundHero
+ * + CategoryDonut rather than a snapshot-only summary. The Latest
+ * Moment is the Moments feed's real GalleryPostCard, not a lookalike.
  * Nothing here re-derives a number its own way.
  *
  * A block with nothing to show renders nothing at all — the ForYouStrip
@@ -89,18 +94,6 @@ const fmt1 = (v: number | null): string => (v == null ? '—' : v.toFixed(1));
 const fmt2 = (v: number | null): string => (v == null ? '—' : v.toFixed(2));
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const detail = (...parts: Array<string | null>) => parts.filter(Boolean).join(' · ');
-
-function timeAgo(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(dateStr).toLocaleDateString();
-}
 
 /* ── Section header — the mockup's pattern: the block's name, and the
  *    page it belongs to as a quiet blue link on the right. ── */
@@ -443,7 +436,16 @@ function useHomeLeaders() {
       { key: 'batting', label: 'Batting', unit: ['run', 'runs'] as [string, string], entries: battingEntries },
       { key: 'bowling', label: 'Bowling', unit: ['wicket', 'wickets'] as [string, string], entries: bowlingEntries },
       { key: 'fielding', label: 'Fielding', unit: ['catch', 'catches'] as [string, string], entries: fieldingEntries },
-    ].filter((g) => g.entries.length > 0);
+    ]
+      .filter((g) => g.entries.length > 0)
+      // Rank context for each group's leader — the figure plus where it
+      // stands ("19 wkts · #1 this season"), so the snapshot's top row
+      // reads as a standing, not just a number. Only the leader carries
+      // it; the rows below are the chasing pack.
+      .map((g) => ({
+        ...g,
+        entries: g.entries.map((e, i) => (i === 0 ? { ...e, detail: detail(e.detail, '#1 this season') } : e)),
+      }));
   }, [batting, bowling, catchesTotals, catchesByPlayer, matchesPlayedByPlayer, bestBowlingByPlayer, photoUrlByPlayer]);
 
   return { ready, groups, awardsByPlayer };
@@ -499,124 +501,53 @@ function LeadersSkeleton() {
   );
 }
 
-function LatestMomentCard({ post }: { post: GalleryPost }) {
-  const { user } = useAuthStore();
+/* The Latest Moment is the Moments feed's own card — GalleryPostCard in
+ * its native full-width form, with the post's real tags, comments, likes
+ * and reactions sliced from the same store the feed reads. Home adds no
+ * frame of its own around it (no tint, no extra shadow, no condensed
+ * lookalike): what a teammate sees here is what the post looks like. */
+function LatestMoment({ post }: { post: GalleryPost }) {
   const players = useCricketStore((s) => s.players);
+  const galleryTags = useCricketStore((s) => s.galleryTags);
   const galleryLikes = useCricketStore((s) => s.galleryLikes);
   const galleryComments = useCricketStore((s) => s.galleryComments);
-
-  const photos = post.photo_urls && post.photo_urls.length > 0
-    ? post.photo_urls
-    : post.photo_url ? [post.photo_url] : [];
-  const media = photos[0];
-  const authorPlayer = players.find((p) => p.email && p.name === post.posted_by);
-  const likes = galleryLikes.filter((l) => l.post_id === post.id);
-  const comments = galleryComments.filter((c) => c.post_id === post.id);
-  const likedByMe = user ? likes.some((l) => l.user_id === user.id) : false;
-  const firstLiker = likes[0];
-  const firstLikerName = firstLiker
-    ? (user && firstLiker.user_id === user.id ? 'You' : firstLiker.liked_by ?? 'Someone')
-    : null;
+  const commentReactions = useCricketStore((s) => s.commentReactions);
 
   return (
-    <Link
-      href="/cricket/moments"
-      className="block overflow-hidden"
-      style={{
-        background: 'var(--card)',
-        borderRadius: 20,
-        boxShadow: '0 1px 2px rgba(0,0,0,0.06), 0 4px 8px rgba(0,0,0,0.04), 0 16px 32px rgba(0,0,0,0.06)',
-      }}
-      aria-label={`Latest moment by ${post.posted_by ?? 'a teammate'} — open Moments`}
-    >
-      {/* Author header — the feed card's, minus its menus. */}
-      <div className="flex items-center gap-3 px-4 py-3.5">
-        <PlayerAvatar name={post.posted_by ?? 'U'} photoUrl={authorPlayer?.photo_url} size={40} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold text-[var(--text)]">{post.posted_by}</p>
-          <p className="text-[12px] uppercase tracking-wider" style={{ color: 'var(--dim)' }}>
-            {timeAgo(post.created_at)}
-          </p>
-        </div>
-      </div>
-
-      {media && (
-        <div className="relative w-full" style={{ aspectRatio: '4/5', maxHeight: '70vh' }}>
-          {isVideoUrl(media) ? (
-            videoPosterUrl(media) ? (
-              <img src={videoPosterUrl(media)!} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <video
-                src={videoPosterSrc(media)}
-                preload="metadata"
-                playsInline
-                muted
-                className="h-full w-full object-cover"
-              />
-            )
-          ) : (
-            <img src={media} alt="" className="h-full w-full object-cover" />
-          )}
-        </div>
-      )}
-
-      <div className="flex items-center gap-5 px-4 pt-3">
-        <span className="flex items-center gap-1.5">
-          <Heart
-            size={24}
-            aria-hidden
-            style={likedByMe
-              ? { color: 'var(--red)', fill: 'var(--red)' }
-              : { color: 'var(--text)' }}
-          />
-          {likes.length > 0 && (
-            <span className="text-sm font-semibold tabular-nums text-[var(--text)]">{likes.length}</span>
-          )}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <MessageCircle size={24} aria-hidden style={{ color: 'var(--text)' }} />
-          {comments.length > 0 && (
-            <span className="text-sm font-semibold tabular-nums text-[var(--text)]">{comments.length}</span>
-          )}
-        </span>
-      </div>
-
-      {firstLikerName && (
-        <p className="mt-2 px-4 text-sm text-[var(--text)]">
-          Liked by <span className="font-semibold">{firstLikerName}</span>
-          {likes.length > 1 && (
-            <> and <span className="font-semibold">{likes.length - 1} other{likes.length > 2 ? 's' : ''}</span></>
-          )}
-        </p>
-      )}
-
-      {post.caption && (
-        <p className="mb-4 mt-1.5 line-clamp-3 px-4 text-[15px] leading-snug text-[var(--text)]">
-          <span className="font-semibold">{post.posted_by}</span>{' '}
-          {post.caption}
-        </p>
-      )}
-      {!post.caption && <div className="pb-4" />}
-    </Link>
+    <GalleryPostCard
+      post={post}
+      tags={galleryTags.filter((t) => t.post_id === post.id)}
+      comments={galleryComments.filter((c) => c.post_id === post.id)}
+      likes={galleryLikes.filter((l) => l.post_id === post.id)}
+      reactions={commentReactions}
+      players={players}
+      index={0}
+    />
   );
 }
 
 /* ══ The snapshot ════════════════════════════════════════════════════ */
 
 export default function HomeSnapshot({
-  poolBalance, totalSpent, feesPaid, feesTotal,
+  totalFees, totalSponsorship, totalSpent, poolBalance, carriedForward, onNavigateView,
 }: {
   /** The dashboard's own pool computation (computeSeasonPool) — Home
-   *  renders its figures, it does not recompute them. */
-  poolBalance: number;
+   *  renders its figures through the Expenses page's PoolFundHero, it
+   *  does not recompute them. */
+  totalFees: number;
+  totalSponsorship: number;
   totalSpent: number;
-  feesPaid: number;
-  feesTotal: number;
+  poolBalance: number;
+  carriedForward: number;
+  /** The dashboard's view switch, for the pool hero's ledger cells
+   *  (Fees / Sponsors navigate; Spent goes to the Expenses view). */
+  onNavigateView?: (view: 'fees' | 'sponsors' | 'expenses') => void;
 }) {
   const router = useRouter();
   const { user } = useAuthStore();
   const selectedSeasonId = useCricketStore((s) => s.selectedSeasonId);
   const players = useCricketStore((s) => s.players);
+  const expenses = useCricketStore((s) => s.expenses);
   const gallery = useCricketStore((s) => s.gallery);
 
   const { matches, ready: matchesReady, metaFor, performersByMatchId } = useHomeMatches();
@@ -642,12 +573,26 @@ export default function HomeSnapshot({
     : undefined;
 
   const todayDuty = todayPT();
-  const upcomingDuties = duties
+  // One duty on Home — the next one. The block is a snapshot row, not a
+  // list; the full board is one tap away.
+  const nextDuty = duties
     .filter((d) => d.season_id === selectedSeasonId && isLiveDuty(d) && d.match_date >= todayDuty)
-    .sort((a, b) => a.match_date.localeCompare(b.match_date) || (a.match_time ?? '').localeCompare(b.match_time ?? ''))
-    .slice(0, 2);
+    .sort((a, b) => a.match_date.localeCompare(b.match_date) || (a.match_time ?? '').localeCompare(b.match_time ?? ''))[0];
 
   const myPlayerId = myCricketPlayer(players, user)?.id ?? null;
+
+  // The recap line under the Last match card — scorecard facts only
+  // (lib/match-recap); null when there is no clean sentence to make.
+  const lastRecap = lastMatch ? buildMatchRecap(lastMatch, lastPerformers) : null;
+
+  // Money, derived exactly as ExpenseList derives the hero's inputs
+  // from the same pool figures: shortfall flag, per-player cover, and
+  // everything the pool has ever held (the hero's render gate there).
+  const activePlayerCount = players.filter((p) => p.is_active && !p.is_guest).length;
+  const isLow = poolBalance < 0;
+  const perPerson = activePlayerCount > 0 ? Math.ceil(Math.abs(poolBalance) / activePlayerCount) : 0;
+  const totalCollected = carriedForward + totalFees + totalSponsorship;
+  const hasSeasonExpenses = expenses.some((e) => e.season_id === selectedSeasonId && !e.deleted_at);
 
   const latestPost = useMemo(() => {
     const posts = gallery
@@ -707,62 +652,64 @@ export default function HomeSnapshot({
                 playerOfMatch={lastMeta?.player_of_match}
                 performers={lastPerformers}
               />
+              {lastRecap && (
+                <p className="mt-2.5 px-1 text-sm leading-snug text-[var(--muted)]">{lastRecap}</p>
+              )}
             </section>
           )}
         </>
       )}
 
-      {upcomingDuties.length > 0 && (
+      {nextDuty && (
         <section aria-label="Umpiring">
           <SectionHead title="Umpiring" href="/cricket/umpiring" linkLabel="See all" />
-          <div className="space-y-2">
-            {upcomingDuties.map((d) => {
-              const assignee = d.assigned_player_id
-                ? players.find((p) => p.id === d.assigned_player_id)
-                : undefined;
-              return (
-                <Link
-                  key={d.id}
-                  href="/cricket/umpiring"
-                  className="block rounded-2xl p-4 transition-colors active:bg-[var(--hover-bg)]"
-                  style={cardSurface}
-                >
-                  <p className="text-[15px] font-semibold tabular-nums text-[var(--text)]">
+          {(() => {
+            const d = nextDuty;
+            const assignee = d.assigned_player_id
+              ? players.find((p) => p.id === d.assigned_player_id)
+              : undefined;
+            return (
+              <Link
+                href="/cricket/umpiring"
+                className="flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-colors active:bg-[var(--hover-bg)]"
+                style={cardSurface}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-bold tabular-nums text-[var(--text)]">
                     {fmtDay(d.match_date)}
                     {d.match_time ? ` · ${fmtTime(d.match_time)}` : ''}
                   </p>
-                  <p className="mt-0.5 text-sm font-medium leading-snug text-[var(--text)]">
+                  <p className="mt-0.5 truncate text-sm font-medium leading-snug text-[var(--text)]">
                     {d.team_a} vs {d.team_b}
                   </p>
                   {d.venue && (
-                    <p className="mt-0.5 text-[13px] text-[var(--muted)]">{d.venue}</p>
+                    <p className="mt-0.5 truncate text-[13px] text-[var(--muted)]">{d.venue}</p>
                   )}
-                  <div className="mt-3 flex items-center gap-2.5">
-                    {d.assigned_player_name ? (
-                      <>
-                        <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={24} />
-                        <span className="text-sm font-semibold text-[var(--text)]">{d.assigned_player_name}</span>
-                        <span className="text-xs text-[var(--muted)]">· Assigned</span>
-                      </>
-                    ) : (
-                      <>
-                        <span
-                          className="flex h-6 w-6 items-center justify-center rounded-full"
-                          style={{ background: 'color-mix(in srgb, var(--orange) 14%, transparent)', color: 'var(--orange-text)' }}
-                          aria-hidden
-                        >
-                          <UmpireIcon size={13} />
-                        </span>
-                        <span className="text-sm font-semibold" style={{ color: 'var(--orange-text)' }}>
-                          Needs an umpire
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+                </div>
+                {d.assigned_player_name ? (
+                  <span className="flex flex-shrink-0 items-center gap-2">
+                    <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={32} />
+                    <span className="max-w-28 truncate text-sm font-semibold text-[var(--text)]">
+                      {d.assigned_player_name}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="flex flex-shrink-0 items-center gap-2">
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-full"
+                      style={{ background: 'color-mix(in srgb, var(--orange) 14%, transparent)', color: 'var(--orange-text)' }}
+                      aria-hidden
+                    >
+                      <UmpireIcon size={15} />
+                    </span>
+                    <span className="text-sm font-semibold" style={{ color: 'var(--orange-text)' }}>
+                      Needs an umpire
+                    </span>
+                  </span>
+                )}
+              </Link>
+            );
+          })()}
         </section>
       )}
 
@@ -773,10 +720,12 @@ export default function HomeSnapshot({
           <SectionHead title="Top performers" href="/cricket/league-stats" linkLabel="See all" />
           <div className="rounded-2xl px-4 py-3" style={cardSurface}>
             {groups.map((g, gi) => (
-              <div key={g.key}>
-                <p
-                  className={`mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--dim)] ${gi > 0 ? 'mt-3.5' : ''}`}
-                >
+              <div
+                key={g.key}
+                className={gi > 0 ? 'mt-4 pt-4' : undefined}
+                style={gi > 0 ? { borderTop: '1px solid var(--border)' } : undefined}
+              >
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--dim)]">
                   {g.label}
                 </p>
                 <LeaderboardList
@@ -785,6 +734,7 @@ export default function HomeSnapshot({
                   awardsByPlayer={awardsByPlayer}
                   myPlayerId={myPlayerId}
                   onPlayerTap={() => router.push('/cricket/league-stats')}
+                  emphasizeLeader
                 />
               </div>
             ))}
@@ -792,39 +742,43 @@ export default function HomeSnapshot({
         </section>
       )}
 
-      <section aria-label="Money">
-        <SectionHead title="Money" href="/cricket?view=expenses" linkLabel="Finances" />
-        <div className="rounded-2xl p-4" style={cardSurface}>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="min-w-0">
-              <p
-                className="truncate text-[19px] font-bold tabular-nums tracking-tight"
-                style={{ color: poolBalance < 0 ? 'var(--red)' : 'var(--text)' }}
-              >
-                {poolBalance < 0 ? '-' : ''}{formatCurrency(poolBalance)}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--muted)]">Pool balance</p>
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-[19px] font-bold tabular-nums tracking-tight text-[var(--text)]">
-                {feesPaid} of {feesTotal}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--muted)]">Fees paid</p>
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-[19px] font-bold tabular-nums tracking-tight text-[var(--text)]">
-                {formatCurrency(totalSpent)}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--muted)]">Total spent</p>
-            </div>
+      {(totalCollected > 0 || hasSeasonExpenses) && (
+        <section aria-label="Money">
+          <SectionHead title="Money" href="/cricket?view=expenses" linkLabel="Finances" />
+          {/* The Expenses page's own components, not a snapshot summary:
+              PoolFundHero (the pool position, gated on the pool having
+              held anything, exactly as ExpenseList gates it) and the
+              CategoryDonut under it when the season has spending to
+              break down. Parity is the point — the figures and their
+              presentation cannot drift from Finances. */}
+          <div className="space-y-3">
+            {totalCollected > 0 && (
+              <PoolFundHero
+                totalFees={totalFees}
+                totalSponsorship={totalSponsorship}
+                totalSpent={totalSpent}
+                poolBalance={poolBalance}
+                isLow={isLow}
+                perPerson={perPerson}
+                hasPlayers={activePlayerCount > 0}
+                carriedForward={carriedForward}
+                onNavigate={(view) => onNavigateView?.(view)}
+                // The hero's list-jump callback: on Expenses it scrolls
+                // to the list; from Home it opens the Expenses view,
+                // which is where the list (and the carried entry) live.
+                onJumpToList={() => onNavigateView?.('expenses')}
+                onExpensesView={false}
+              />
+            )}
+            {hasSeasonExpenses && <CategoryDonut />}
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {latestPost && (
         <section aria-label="Latest moment">
           <SectionHead title="Moments" href="/cricket/moments" linkLabel="See all" />
-          <LatestMomentCard post={latestPost} />
+          <LatestMoment post={latestPost} />
         </section>
       )}
     </div>
