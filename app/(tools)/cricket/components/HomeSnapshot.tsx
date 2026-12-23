@@ -20,9 +20,11 @@ import {
   type CricclubsMeta,
 } from './MatchSchedule';
 import { useSeasonEditable } from '../lib/use-season-editable';
-import { buildDutyMenuItems } from '../lib/duty-menu';
+import { buildDutyMenuItems, dutyMatchContext } from '../lib/duty-menu';
+import { whatsappShareUrl } from '@/lib/duty-share';
+import { getTeamName } from '../lib/constants';
+import { toast } from 'sonner';
 import DutyAssignSheet from './DutyAssignSheet';
-import DutySwapSheet from './DutySwapSheet';
 import { computeMatchPerformers, type MatchPerformer } from '../lib/match-performers';
 import { buildMatchRecap } from '../lib/match-recap';
 import { myCricketPlayer } from '../lib/my-player';
@@ -87,7 +89,7 @@ import type { CricketUmpiringDuty, GalleryPost } from '@/types/cricket';
  * card with an accent bar and a "Duty" chip, not another plain stat
  * card — and carries its own ⋮ menu (lib/duty-menu): the same items
  * and gates UmpiringBoard offers for a duty, wired to the same store
- * actions and the board's own assign/swap sheets.
+ * actions and the board's own assign sheet.
  *
  * A block with nothing to show renders nothing at all — the ForYouStrip
  * rule. Home never shows an empty card.
@@ -586,13 +588,11 @@ export default function HomeSnapshot({
   // wires to the same items (lib/duty-menu holds the items and gates).
   const claimDuty = useUmpiringStore((s) => s.claimDuty);
   const releaseDuty = useUmpiringStore((s) => s.releaseDuty);
-  const markNoShow = useUmpiringStore((s) => s.markNoShow);
-  const clearAssignment = useUmpiringStore((s) => s.clearAssignment);
+  const markMatchCompleted = useUmpiringStore((s) => s.markMatchCompleted);
   const deleteDuty = useUmpiringStore((s) => s.deleteDuty);
   const undoSwap = useUmpiringStore((s) => s.undoSwap);
   const [dutyMenuOpen, setDutyMenuOpen] = useState(false);
   const [assignTarget, setAssignTarget] = useState<CricketUmpiringDuty | null>(null);
-  const [swapTarget, setSwapTarget] = useState<CricketUmpiringDuty | null>(null);
   useEffect(() => {
     if (selectedSeasonId) loadDuties(selectedSeasonId).catch(() => {});
   }, [selectedSeasonId, loadDuties]);
@@ -618,6 +618,17 @@ export default function HomeSnapshot({
     .sort((a, b) => a.match_date.localeCompare(b.match_date) || (a.match_time ?? '').localeCompare(b.match_time ?? ''))[0];
 
   const myPlayerId = myCricketPlayer(players, user)?.id ?? null;
+
+  // Active players' full names — the duty reminder's scope for
+  // spotting shared first names, exactly as UmpiringBoard derives it.
+  const rosterNames = players.filter((p) => p.is_active).map((p) => p.name);
+  // UmpiringBoard's copy helper, verbatim — the reminder's "Copy"
+  // pairing, with the same success/failure toasts.
+  const copyDutyText = (text: string, ok: string) => {
+    navigator.clipboard?.writeText(text)
+      .then(() => toast.success(ok))
+      .catch(() => toast.error('Could not copy'));
+  };
 
   // The recap line under the Last match card — scorecard facts only
   // (lib/match-recap); null when there is no clean sentence to make.
@@ -709,6 +720,14 @@ export default function HomeSnapshot({
             // The board's own gates (lib/duty-menu): claim needs a
             // signed-in player on an editable season; admin mirrors
             // the hero menu's isAdmin, which already includes it.
+            // The match-level facts (the day's reminder, the match's
+            // claimed duties) come from the same helper the board's
+            // matchMenu derives them with — lib/duty-menu again.
+            const mc = dutyMatchContext(d, duties, {
+              today: todayDuty,
+              teamName: getTeamName(),
+              roster: rosterNames,
+            });
             const dutyItems: CardMenuItem[] = buildDutyMenuItems(
               d,
               {
@@ -721,13 +740,14 @@ export default function HomeSnapshot({
                 onOpen: () => router.push('/cricket/umpiring'),
                 onClaim: () => void claimDuty(d.id),
                 onRelease: () => void releaseDuty(d.id),
+                onRemind: () => { if (mc.remindText) window.open(whatsappShareUrl(mc.remindText), '_blank', 'noopener'); },
+                onCopyReminder: () => { if (mc.remindText) copyDutyText(mc.remindText, 'Reminder copied'); },
+                onMarkDone: () => void markMatchCompleted(mc.claimedIds, user?.email ?? 'admin'),
                 onAssign: () => setAssignTarget(d),
-                onMarkNoShow: () => void markNoShow(d.id, user?.email ?? 'admin'),
-                onClearSlot: () => void clearAssignment(d.id),
-                onSwap: () => setSwapTarget(d),
                 onUndoSwap: () => void undoSwap(d.id),
                 onRemove: () => void deleteDuty(d.id, user?.email ?? 'admin'),
               },
+              { remindLabel: mc.remindLabel, claimedInMatch: mc.claimedInMatch },
             );
             return (
               <>
@@ -827,25 +847,16 @@ export default function HomeSnapshot({
                   items={dutyItems}
                 />
 
-                {/* The board's own assign/swap sheets, admin-gated
-                    exactly as UmpiringBoard renders them. */}
+                {/* The board's own assign sheet, admin-gated exactly
+                    as UmpiringBoard renders it. (No swap sheet here —
+                    swapping lives on the board, via Open in Umpiring.) */}
                 {isAdmin && (
-                  <>
-                    <DutySwapSheet
-                      duty={swapTarget}
-                      candidates={duties.filter(
-                        (x) => x.deleted_at === null && (x.status === 'open' || x.status === 'claimed'),
-                      )}
-                      adminName={user?.email ?? 'admin'}
-                      onClose={() => setSwapTarget(null)}
-                    />
-                    <DutyAssignSheet
-                      duty={assignTarget}
-                      players={players}
-                      adminName={user?.email ?? 'admin'}
-                      onClose={() => setAssignTarget(null)}
-                    />
-                  </>
+                  <DutyAssignSheet
+                    duty={assignTarget}
+                    players={players}
+                    adminName={user?.email ?? 'admin'}
+                    onClose={() => setAssignTarget(null)}
+                  />
                 )}
               </>
             );
