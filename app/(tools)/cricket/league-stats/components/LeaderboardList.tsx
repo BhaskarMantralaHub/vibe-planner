@@ -24,16 +24,21 @@ export type LeaderboardEntry = {
  * is the question this page is opened with.
  *
  * Neutral by rule: the fill is the gray well colour and the ranks are ink.
- * The bar is decoration of the data, never a status colour.
+ * The bar is decoration of the data, never a status colour. The one
+ * exception is identity, not status: the signed-in player's own row
+ * carries the .my-row tint (and a tinted fill, so the highlight survives
+ * even where their bar covers the whole row).
  */
 export default function LeaderboardList({
-  entries, unit, awardsByPlayer, onPlayerTap,
+  entries, unit, awardsByPlayer, myPlayerId, onPlayerTap,
 }: {
   entries: LeaderboardEntry[];
   /** Unit under each figure, singular and plural: ['run', 'runs']. */
   unit: [string, string];
   /** Player of the Match counts. Same map on every tab. Zero renders nothing. */
   awardsByPlayer?: Map<string, number>;
+  /** The signed-in player's id — their row is tinted (.my-row). */
+  myPlayerId?: string | null;
   onPlayerTap: (playerId: string) => void;
 }): JSX.Element {
   // Rows glide to their new rank when the board re-sorts (tab or season
@@ -55,12 +60,19 @@ export default function LeaderboardList({
           : awards > 1
             ? `${awards} player of the match`
             : '';
+        const isMe = myPlayerId != null && e.id === myPlayerId;
         const body = (
           <>
             <span
               aria-hidden
               className="lb-bar absolute inset-y-0 left-0 rounded-xl bg-[var(--fill)] transition-[width] duration-[var(--duration-slower)] ease-out"
-              style={{ width: `${pct}%`, '--i': Math.min(i, 10) } as CSSProperties}
+              style={{
+                width: `${pct}%`,
+                // Own row: tint the fill too — at 100% bar width it would
+                // otherwise paint over the .my-row tint entirely.
+                ...(isMe ? { background: 'color-mix(in srgb, var(--cricket) 16%, var(--fill))' } : {}),
+                '--i': Math.min(i, 10),
+              } as CSSProperties}
             />
             <span
               className={
@@ -88,7 +100,11 @@ export default function LeaderboardList({
         );
         const rowClass = 'relative flex min-h-[64px] w-full items-center gap-3 rounded-xl py-2 pl-1 pr-3 text-left';
         return (
-          <li key={e.id ?? e.name} data-player-row={e.id ?? undefined}>
+          <li
+            key={e.id ?? e.name}
+            data-player-row={e.id ?? undefined}
+            className={isMe ? 'my-row rounded-xl' : undefined}
+          >
             {e.id ? (
               <button
                 type="button"
