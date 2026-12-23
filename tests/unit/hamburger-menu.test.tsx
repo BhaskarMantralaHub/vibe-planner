@@ -45,19 +45,19 @@ describe('HamburgerMenu — the only navigation', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('lists the five main sections first, in order', () => {
+  it('lists the main sections first, in order, Home leading', () => {
     // Step 1: open the menu anywhere
     openAt('/cricket/moments/');
     // Step 2: read the top-level rows of the first list (sections only, not their pages)
     const top = screen.getAllByRole('list')[0]!;
     const names = Array.from(top.children).map((li) => li.firstElementChild?.textContent?.trim());
-    expect(names).toEqual(['Roster', 'Finances', 'Matches', 'Umpiring', 'Moments']);
+    expect(names).toEqual(['Home', 'Roster', 'Finances', 'Matches', 'Umpiring', 'Moments']);
   });
 
   it('sections with pages are disclosure buttons; the others are plain links', () => {
     // Step 1: open the menu
     openAt('/cricket/moments/');
-    // Step 2: Finances, Matches and Umpiring expand; Roster and Moments navigate
+    // Step 2: Finances, Matches and Umpiring expand; Home, Roster and Moments navigate
     for (const name of ['Finances', 'Matches', 'Umpiring']) {
       expect(section(name).getAttribute('aria-expanded')).toBe('false');
     }
@@ -67,7 +67,7 @@ describe('HamburgerMenu — the only navigation', () => {
       .map((li) => li.firstElementChild)
       .filter((el) => el?.tagName === 'A')
       .map((el) => el!.textContent);
-    expect(leafNames).toEqual(['Roster', 'Moments']);
+    expect(leafNames).toEqual(['Home', 'Roster', 'Moments']);
   });
 
   it('opens with the current section expanded and its current page marked', () => {
@@ -99,10 +99,18 @@ describe('HamburgerMenu — the only navigation', () => {
     expect(currentPage()[0]?.getAttribute('href')).toBe('/cricket?view=fees');
   });
 
-  it('defaults the shared /cricket route to Roster', () => {
-    // Step 1: the dashboard with no view
+  it('defaults the shared /cricket route to Home', () => {
+    // Step 1: the dashboard with no view — Home is the default landing view
     openAt('/cricket/');
-    // Step 2: Roster is the current link
+    // Step 2: Home is the current link
+    expect(currentPage().map((l) => l.textContent)).toEqual(['Home']);
+  });
+
+  it('marks Roster current when the dashboard names the players view', () => {
+    // Step 1: the dashboard at ?view=players — two leaves share /cricket,
+    // so the named view, not the first leaf, decides who is current
+    openAt('/cricket/', '/cricket/?view=players');
+    // Step 2: Roster is the current link, not Home
     expect(currentPage().map((l) => l.textContent)).toEqual(['Roster']);
   });
 

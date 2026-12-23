@@ -15,8 +15,9 @@
  * Fielding is the exception: our catches appear in the OPPOSITION's
  * dismissal text, so those rows are parsed and the fielder name matched
  * back to the roster — the same extraction rules LeagueStatsView's
- * computeCatches uses (kept in step deliberately; that one is not
- * exported). A catch only counts off a row where the other side batted.
+ * computeCatches uses (kept in step deliberately; the two extractions
+ * are separate copies by design, since this one works per-match off the
+ * schedule's rows rather than the stats page's season scope). A catch only counts off a row where the other side batted.
  * Two inherited caveats, shared with computeCatches so the two views
  * agree: the fielder match is a roster prefix match (a short name that
  * prefixes two roster players credits the first), and stumpings count

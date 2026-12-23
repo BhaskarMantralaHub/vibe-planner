@@ -24,7 +24,10 @@ const strip = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
  *
  * 1. An exact child match on its query param (`?view=fees`, `?tab=roster`),
  *    falling back to the hash, which the dashboard and Matches still write.
- * 2. Else a tool with NO children on this path (Roster owns a bare /cricket).
+ * 2. Else a tool with NO children on this path. Two leaves share /cricket
+ *    (Home, Roster) and both name a view, so a leaf is current only when
+ *    the URL names ITS view — param first, then the hash. With no view
+ *    named, the first leaf on the path wins: Home, the default view.
  * 3. Else the first child on this path — a section page with no tab in the
  *    URL is showing its default tab.
  */
@@ -43,8 +46,16 @@ export function resolveCurrent(
       if ((params.get(k!) ?? hashValue) === v) return { section: t.name, child: c.href };
     }
   }
-  const leaf = list.find((t) => !t.children && strip(t.href.split('?')[0]!) === path);
-  if (leaf) return { section: leaf.name, child: null };
+  const leaves = list.filter((t) => !t.children && strip(t.href.split('?')[0]!) === path);
+  if (leaves.length > 0) {
+    const named = leaves.find((t) => {
+      const q = t.href.split('?')[1];
+      if (!q) return false;
+      const [k, v] = q.split('=');
+      return (params.get(k!) ?? hashValue) === v;
+    });
+    return { section: (named ?? leaves[0]!).name, child: null };
+  }
   for (const t of list) {
     const first = t.children?.find((c) => strip(c.href.split('?')[0]!) === path);
     if (first) return { section: t.name, child: first.href };
@@ -54,7 +65,7 @@ export function resolveCurrent(
 
 /**
  * The app's only navigation (the bottom bar was removed 2026-10, user
- * decision). Full-screen, meta.com-style: the five main sections as large
+ * decision). Full-screen, meta.com-style: the main sections as large
  * rows, the occasional tools smaller beneath, the account at the foot.
  * A section with pages (Finances, Matches, Umpiring) EXPANDS in place to list
  * them; the one you are in opens already expanded.

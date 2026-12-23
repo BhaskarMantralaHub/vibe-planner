@@ -74,7 +74,7 @@ type BowlingSeasonRow = {
 
 // Full per-innings batting row (richer than the dismissal-only fetch we used
 // before). Used both for catches parsing and for per-match detail panels.
-type BattingMatchRow = {
+export type BattingMatchRow = {
   match_row_id: string;
   team_id: string;
   player_id: string | null;
@@ -92,7 +92,7 @@ type BattingMatchRow = {
   did_not_bat: boolean;
 };
 
-type BowlingMatchRow = {
+export type BowlingMatchRow = {
   match_row_id: string;
   team_id: string;
   player_id: string | null;
@@ -105,7 +105,7 @@ type BowlingMatchRow = {
   economy: number | null;
 };
 
-type MatchRow = {
+export type MatchRow = {
   id: string;
   team_id: string;
   team_a: string;
@@ -122,7 +122,7 @@ type MatchRow = {
   player_of_match: string | null;
 };
 
-type RosterRow = {
+export type RosterRow = {
   id: string;
   name: string;
   photo_url?: string | null;
@@ -201,7 +201,7 @@ function subscribeViewMode(onChange: () => void): () => void {
 const fmt1 = (v: number | null): string => (v == null ? '—' : v.toFixed(1));
 const fmt2 = (v: number | null): string => (v == null ? '—' : v.toFixed(2));
 
-type CatchesRow = {
+export type CatchesRow = {
   player_id: string;
   player_name: string;
   catches: number;
@@ -212,13 +212,13 @@ type CatchesRow = {
 
 // Per-match catch event — used to render the catches detail panel
 // (e.g. "vs Sapphires (Apr 25): 2 catches").
-type CatchEvent = {
+export type CatchEvent = {
   catcher_player_id: string;
   match_row_id: string;
 };
 
 // Per-match run-out event — feeds the player sheet's match timeline.
-type RunOutEvent = {
+export type RunOutEvent = {
   fielder_player_id: string;
   match_row_id: string;
 };
@@ -252,7 +252,10 @@ const extractFielderShortName = (dismissal: string): string | null => {
   return null;
 };
 
-const computeCatches = (
+// Exported for Home's Top performers snapshot, which reads the fielding
+// leader off the same computation — there is deliberately no second
+// catches implementation for it to drift from.
+export const computeCatches = (
   battingRows: BattingMatchRow[],
   roster: RosterRow[],
   myTeamName: string,

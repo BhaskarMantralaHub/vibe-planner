@@ -25,7 +25,7 @@ import { useSeasonEditable } from './lib/use-season-editable';
 import SeasonSelector from './components/SeasonSelector';
 import PastSeasonNotice from './components/PastSeasonNotice';
 import PlayerManager from './components/PlayerManager';
-import ForYouStrip from './components/ForYouStrip';
+import HomeSnapshot from './components/HomeSnapshot';
 import ExpenseForm from './components/ExpenseForm';
 import ExpenseList from './components/ExpenseList';
 import ShareFab from './components/ShareFab';
@@ -35,8 +35,8 @@ import SponsorshipSection from './components/SponsorshipSection';
 import SplitsDashboard from './components/SplitsDashboard';
 // 'charts' was removed (unused in practice). A stale '#charts' hash or a
 // sessionStorage entry from before the change simply fails the VALID_VIEWS
-// check and falls back to 'players', so old bookmarks degrade quietly.
-type View = 'players' | 'expenses' | 'fees' | 'sponsors' | 'splits';
+// check and falls back to 'home', so old bookmarks degrade quietly.
+type View = 'home' | 'players' | 'expenses' | 'fees' | 'sponsors' | 'splits';
 
 /* ── Animated counter hook ── */
 function useAnimatedValue(target: number, duration = 600) {
@@ -297,8 +297,8 @@ export function SummaryStats({
   );
 }
 
-/* ── 2-Tab Navigation with Segmented Sub-views ── */
-type Tab = 'players' | 'finances';
+/* ── Tab Navigation with Segmented Sub-views ── */
+type Tab = 'home' | 'players' | 'finances';
 
 // Maps View → parent Tab
 /**
@@ -381,7 +381,9 @@ function CarriedForwardEntry({ carried, isAdmin, onFreeze, onUnfreeze }: {
 function viewToTab(view: View): Tab {
   // Season fees live under Finances, not Players: they are money in, the other
   // half of the pool alongside expenses. Players is now a single view (Roster).
+  // Home is its own tab — the snapshot, no sub-views.
   if (view === 'players') return 'players';
+  if (view === 'home') return 'home';
   return 'finances';
 }
 
@@ -401,10 +403,10 @@ function CricketDashboard() {
   // season with no roster rows. See ./lib/season-roster.
   const roster = seasonRoster(players, seasonPlayers, selectedSeasonId);
   const activePlayers = billableRoster(roster);
-  const VALID_VIEWS: View[] = ['players', 'expenses', 'fees', 'sponsors', 'splits'];
+  const VALID_VIEWS: View[] = ['home', 'players', 'expenses', 'fees', 'sponsors', 'splits'];
   const SS_KEY = 'cricket:activeView';
   const [activeView, setActiveView] = useState<View>(() => {
-    if (typeof window === 'undefined') return 'players';
+    if (typeof window === 'undefined') return 'home';
     const hash = window.location.hash.replace('#', '') as View;
     if (VALID_VIEWS.includes(hash)) return hash;
     // ?view= deep-link (hamburger "Finances") — read directly here too so a
@@ -417,7 +419,8 @@ function CricketDashboard() {
     // restore the view they were on before leaving. Survives one session.
     const stored = sessionStorage.getItem(SS_KEY) as View | null;
     if (stored && VALID_VIEWS.includes(stored)) return stored;
-    return 'players';
+    // The default landing view: Home, the snapshot.
+    return 'home';
   });
   const router = useRouter();
   const activeTab = viewToTab(activeView);
@@ -471,9 +474,9 @@ function CricketDashboard() {
       // Skip if user is typing in an input
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      // Numbered in the order the views appear on screen: Roster, then the
-      // four Finances sub-views left to right.
-      const viewKeys: Record<string, View> = { '1': 'players', '2': 'expenses', '3': 'fees', '4': 'splits', '5': 'sponsors' };
+      // Numbered in menu order: Home, Roster, then the four Finances
+      // sub-views left to right.
+      const viewKeys: Record<string, View> = { '1': 'home', '2': 'players', '3': 'expenses', '4': 'fees', '5': 'splits', '6': 'sponsors' };
       const view = viewKeys[e.key];
       if (view) handleViewChange(view);
     };
@@ -553,24 +556,17 @@ function CricketDashboard() {
           <Skeleton className="h-10 w-40 rounded-full" />
         </div>
 
-        {/* Tab bar skeleton */}
-        <div className="flex gap-2 mb-4">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-20 rounded-xl" />
-          ))}
+        {/* Home skeleton — the landing view is the snapshot now, so the
+            placeholders mirror its shapes: the record lines, then
+            card-shaped blocks where the match/performer cards land. */}
+        <div className="space-y-2 mb-5">
+          <Skeleton className="h-4 w-56" />
+          <Skeleton className="h-4 w-40" />
         </div>
 
-        {/* Stats grid skeleton */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-20 rounded-xl" />
-          ))}
-        </div>
-
-        {/* Content card placeholders */}
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 rounded-xl" />
+            <Skeleton key={i} className="h-28 rounded-2xl" />
           ))}
         </div>
       </div>
@@ -687,33 +683,26 @@ function CricketDashboard() {
               className="mb-4"
             />
           )}
-          {(activeTab === 'finances' || activeView === 'players') && <PastSeasonNotice />}
-          {/* Summary Stats — players view only. Deliberately NOT on fees or
-              sponsors: Fees is a payment-management screen whose first
-              viewport belongs to "who still owes?", and the four generic KPIs
-              duplicated what Team Pool and the section headers already say.
-              On sponsors they competed with the Total Sponsorships hero. The
-              same numbers remain one tab away. */}
-          {activeView === 'players' && (
-            <SummaryStats
-              totalSpent={totalSpent}
-              poolBalance={poolBalance}
-              playerCount={activePlayers.length}
-              feesPaid={feesPaid}
-              feesTotal={activePlayers.length}
-              activeView={activeView}
-              onNavigate={handleViewChange}
-            />
-          )}
-
-          {/* For you — next match + the team's upcoming umpiring duties,
-              under the summary tiles on the landing (players) view only.
-              Renders nothing when there's nothing upcoming. */}
-          {activeView === 'players' && <ForYouStrip />}
+          {(activeTab === 'finances' || activeView === 'players' || activeView === 'home') && <PastSeasonNotice />}
+          {/* The four Summary Stats tiles and the "For you" strip used to
+              sit here, on what was the landing (players) view. Home — the
+              snapshot — replaced both: the tiles' figures live on in its
+              compact Money card (fed by the same pool/fees computation
+              below), and the strip's next-match and umpiring rows grew
+              into full blocks there. SummaryStats itself stays exported
+              above for its tests; nothing renders it now. */}
 
           {/* Content — remounts per view; view-in is the brief's subtle
               opacity + 6px rise, replacing the plain fade */}
           <div key={activeView} className="min-w-0 animate-view-in">
+            {activeView === 'home' && (
+              <HomeSnapshot
+                poolBalance={poolBalance}
+                totalSpent={totalSpent}
+                feesPaid={feesPaid}
+                feesTotal={activePlayers.length}
+              />
+            )}
             {activeView === 'players' && <PlayerManager />}
             {activeView === 'expenses' && (
               /* Carried-forward money as a visible ENTRY, not a hidden column.

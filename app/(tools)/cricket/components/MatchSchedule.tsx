@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { buildSquadPollText, buildMatchReminderText } from '@/lib/duty-share';
 import { computeMatchPerformers } from '../lib/match-performers';
 import PlayerAvatar from '../league-stats/components/PlayerAvatar';
-import SeasonRecord, { type SeasonFormOutcome } from './SeasonRecord';
+import SeasonRecord, { seasonRecordFromCompleted } from './SeasonRecord';
 import MatchForm from './MatchForm';
 import ResultForm from './ResultForm';
 import CricketFab from './CricketFab';
@@ -63,7 +63,7 @@ type ScheduleTab = 'upcoming' | 'completed' | 'deleted';
 // normalized opponent name). Carries the scorecard URL and the toss outcome,
 // both nullable since the sync may not have populated them yet (or the toss
 // line is missing from older cricclubs scorecards).
-type CricclubsMeta = {
+export type CricclubsMeta = {
   /** The cricclubs_matches row id — the join key the per-match batting /
    *  bowling rows (and so Top performers) hang off. */
   match_row_id: string;
@@ -440,6 +440,46 @@ function groupByMonth(matches: Match[]): { label: string; matches: Match[] }[] {
   return entries.map(([label, matches]) => ({ label, matches }));
 }
 
+/**
+ * Split a season's live (non-deleted) fixtures into the Upcoming and
+ * Completed lists — ONE copy, shared by this page and Home (the
+ * snapshot's next/last match blocks), so the two never disagree about
+ * which match is next or which was last.
+ *
+ * A fixture counts as completed when it is marked completed, OR when it
+ * is still marked upcoming but its date has passed — the result often
+ * lands in CricClubs before anyone flips the schedule row. TBD fixtures
+ * (null date) are upcoming and sort last; completed sorts newest first.
+ * `today` is a local `YYYY-MM-DD` (the caller builds it from the device
+ * date, not UTC, to avoid timezone mismatch).
+ */
+export function partitionScheduleMatches(
+  active: Match[],
+  today: string,
+): { upcoming: Match[]; completed: Match[] } {
+  const upcoming = active
+    // TBD matches (null date) are upcoming; dated matches compare against today
+    .filter((m) => m.status === 'upcoming' && (m.match_date === null || m.match_date >= today))
+    // Sort: dated matches by date ascending, TBD matches at the end
+    .sort((a, b) => {
+      if (!a.match_date && !b.match_date) return 0;
+      if (!a.match_date) return 1;  // TBD goes to end
+      if (!b.match_date) return -1;
+      return new Date(a.match_date).getTime() - new Date(b.match_date).getTime();
+    });
+
+  const completed = active
+    // Only completed if status is completed OR (upcoming with a past date that is NOT null)
+    .filter((m) => m.status === 'completed' || (m.status === 'upcoming' && m.match_date !== null && m.match_date < today))
+    .sort((a, b) => {
+      // Both should have dates for completed, but guard anyway
+      if (!a.match_date || !b.match_date) return 0;
+      return new Date(b.match_date).getTime() - new Date(a.match_date).getTime();
+    });
+
+  return { upcoming, completed };
+}
+
 /* ── Countdown Block for Hero ──
  * The digits ROLL to the new value when the minute ticks (RollingNumber —
  * the same scoreboard roll the finances figures use), rather than swapping.
@@ -461,7 +501,7 @@ function CountdownBlock({ label, value }: { label: string; value: number }) {
    A plain card, like every other card on the page. It leads by type size —
    the countdown is the biggest thing on screen — not by a coloured slab.
    Blue in this app means "tap to do something", and nothing here is that. */
-function NextMatchHero({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef }: {
+export function NextMatchHero({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef }: {
   match: Match;
   isAdmin: boolean;
   onMenuOpen: (id: string | null) => void;
@@ -708,7 +748,7 @@ function TeamAvatar({ name, isOurTeam }: { name: string; isOurTeam: boolean }) {
  * colour is used, because there it carries the meaning. The scorecard link is
  * the card's one action, so it is the one thing in blue.
  */
-function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef, scorecardUrl, tossWinner, tossDecision, playerOfMatch, performers }: {
+export function CompletedMatchCard({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef, scorecardUrl, tossWinner, tossDecision, playerOfMatch, performers }: {
   match: Match;
   isAdmin: boolean;
   onMenuOpen: (id: string | null) => void;
@@ -1167,44 +1207,13 @@ export default function MatchSchedule() {
   // Use local date (not UTC) to avoid timezone mismatch
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const upcoming = active
-    // TBD matches (null date) are upcoming; dated matches compare against today
-    .filter((m) => m.status === 'upcoming' && (m.match_date === null || m.match_date >= today))
-    // Sort: dated matches by date ascending, TBD matches at the end
-    .sort((a, b) => {
-      if (!a.match_date && !b.match_date) return 0;
-      if (!a.match_date) return 1;  // TBD goes to end
-      if (!b.match_date) return -1;
-      return new Date(a.match_date).getTime() - new Date(b.match_date).getTime();
-    });
-
-  const completed = active
-    // Only completed if status is completed OR (upcoming with a past date that is NOT null)
-    .filter((m) => m.status === 'completed' || (m.status === 'upcoming' && m.match_date !== null && m.match_date < today))
-    .sort((a, b) => {
-      // Both should have dates for completed, but guard anyway
-      if (!a.match_date || !b.match_date) return 0;
-      return new Date(b.match_date).getTime() - new Date(a.match_date).getTime();
-    });
+  const { upcoming, completed } = partitionScheduleMatches(active, today);
 
   const nextMatch = upcoming[0];
 
   // Season record for the shared SeasonRecord component (also used by
-  // Stats). Recent form: the last five DECIDED results as outcomes, oldest
-  // first. `completed` arrives newest-first; no-result fixtures carry no
-  // form.
-  const seasonRecord = {
-    wins: completed.filter((m) => m.result === 'won').length,
-    losses: completed.filter((m) => m.result === 'lost').length,
-    draws: completed.filter((m) => m.result === 'draw').length,
-    noResult: completed.filter((m) => !m.result).length,
-    played: completed.length,
-    form: completed
-      .filter((m) => m.result)
-      .slice(0, 5)
-      .reverse()
-      .map((m): SeasonFormOutcome => (m.result === 'won' ? 'won' : m.result === 'lost' ? 'lost' : 'draw')),
-  };
+  // Stats and Home) — derivation lives with the component, one copy.
+  const seasonRecord = seasonRecordFromCompleted(completed);
   const restUpcoming = upcoming.slice(1);
   const monthGroups = groupByMonth(restUpcoming);
 

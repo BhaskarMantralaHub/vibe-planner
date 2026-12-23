@@ -28,6 +28,18 @@ describe('lib/nav', () => {
     expect(names).not.toContain('ID Tracker');
   });
 
+  it('contains Home tool, first in the list, deep-linking to the dashboard home view', () => {
+    const home = tools.find((t) => t.name === 'Home');
+    expect(home).toBeDefined();
+    // Home leads the primary tools: it is the default landing view, and it
+    // must still name its view explicitly like every dashboard entry.
+    expect(tools[0]).toBe(home);
+    expect(home!.href).toBe('/cricket?view=home');
+    expect(home!.primary).toBe(true);
+    expect(home!.roles).toContain('cricket');
+    expect(home!.feature).toBe('cricket');
+  });
+
   it('contains Roster tool (the /cricket hub, renamed from Cricket) with cricket role', () => {
     const roster = tools.find((t) => t.name === 'Roster');
     expect(roster).toBeDefined();
@@ -49,7 +61,7 @@ describe('lib/nav', () => {
     // The invariant that would have caught the Roster bug, generalised: any
     // entry pointing at the /cricket dashboard must name the view it wants.
     // A bare '/cricket' is never correct here, because the dashboard holds
-    // five in-page views and remembers the last one you were on.
+    // six in-page views and remembers the last one you were on.
     const dashboardEntries = tools.filter(
       (t) => t.href === '/cricket' || t.href.startsWith('/cricket?') || t.href.startsWith('/cricket#'),
     );

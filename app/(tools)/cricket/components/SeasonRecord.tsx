@@ -16,6 +16,31 @@ import { Text } from '@/components/ui';
  */
 export type SeasonFormOutcome = 'won' | 'lost' | 'draw';
 
+/**
+ * The record derivation behind the component — ONE copy, shared by
+ * Matches and Home (the snapshot's record block). Feed it the season's
+ * completed fixtures NEWEST FIRST, as both pages' match partitions
+ * produce them: recent form is the last five DECIDED results, reversed
+ * to oldest-first; no-result fixtures count in `played` and `noResult`
+ * but carry no form.
+ */
+export function seasonRecordFromCompleted(
+  completed: ReadonlyArray<{ result?: 'won' | 'lost' | 'draw' | null }>,
+): SeasonRecordProps {
+  return {
+    wins: completed.filter((m) => m.result === 'won').length,
+    losses: completed.filter((m) => m.result === 'lost').length,
+    draws: completed.filter((m) => m.result === 'draw').length,
+    noResult: completed.filter((m) => !m.result).length,
+    played: completed.length,
+    form: completed
+      .filter((m) => m.result)
+      .slice(0, 5)
+      .reverse()
+      .map((m): SeasonFormOutcome => (m.result === 'won' ? 'won' : m.result === 'lost' ? 'lost' : 'draw')),
+  };
+}
+
 export interface SeasonRecordProps {
   wins: number;
   losses: number;
