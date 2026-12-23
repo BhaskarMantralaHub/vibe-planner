@@ -49,10 +49,11 @@ export default function LeaderboardList({
    *  avatar so each discipline's leader reads at a glance. Stats leaves
    *  this off — there the full table is the context, not the leader. */
   emphasizeLeader?: boolean;
-  /** Home only: the headline figures count up when they scroll into
-   *  view (NumberTicker — its own IntersectionObserver trigger and
-   *  reduced-motion handling), keeping the display string's decimals.
-   *  Stats leaves this off; its figures render statically. */
+  /** Home only: the headline figures count up every time they scroll
+   *  into view (NumberTicker in replay mode — its own
+   *  IntersectionObserver trigger and reduced-motion handling),
+   *  keeping the display string's decimals. Stats leaves this off;
+   *  its figures render statically. */
   animateValues?: boolean;
 }): JSX.Element {
   // Rows glide to their new rank when the board re-sorts (tab or season
@@ -117,6 +118,7 @@ export default function LeaderboardList({
                     <NumberTicker
                       value={e.value}
                       duration={600}
+                      replayOnEnter
                       decimalPlaces={decimalsOf(e.display)}
                       className="font-bold leading-none tracking-tight text-[var(--text)]"
                     />

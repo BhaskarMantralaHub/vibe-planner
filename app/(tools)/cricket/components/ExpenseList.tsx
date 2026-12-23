@@ -58,17 +58,17 @@ function DeleteConfirm({ description, permanent, onConfirm, onCancel }: { descri
 }
 
 /* A money figure in the hero, formatted exactly as formatCurrency
- * renders it. With animate on (Home only), the digits count up when the
- * figure scrolls into view — NumberTicker carries its own
- * IntersectionObserver trigger and reduced-motion handling; the $ is
- * static text in front of it, the same way the ledger's signs already
- * sit in front of their figures. */
+ * renders it. With animate on (Home only), the digits count up every
+ * time the figure scrolls into view — NumberTicker in replay mode
+ * carries its own IntersectionObserver trigger and reduced-motion
+ * handling; the $ is static text in front of it, the same way the
+ * ledger's signs already sit in front of their figures. */
 function HeroMoney({ value, animate, duration = 650 }: { value: number; animate?: boolean; duration?: number }) {
   if (!animate) return <>{formatCurrency(value)}</>;
   return (
     <>
       {'$'}
-      <NumberTicker value={Math.abs(value)} decimalPlaces={2} duration={duration} />
+      <NumberTicker value={Math.abs(value)} decimalPlaces={2} duration={duration} replayOnEnter />
     </>
   );
 }
@@ -89,10 +89,10 @@ export function PoolFundHero({
    *  too — off-view there is no carried-forward entry below the hero
    *  for it to scroll to. Both cells' spoken names follow suit. */
   onExpensesView?: boolean;
-  /** Home only: the hero's figures count up when they scroll into view
-   *  (see HeroMoney) instead of the focal figure's usual value-change
-   *  roll. Expenses leaves this off — its hero renders exactly as it
-   *  always has. */
+  /** Home only: the hero's figures count up every time they scroll
+   *  into view (see HeroMoney) instead of the focal figure's usual
+   *  value-change roll. Expenses leaves this off — its hero renders
+   *  exactly as it always has. */
   animateOnView?: boolean;
   /** Money carried in from the previous season. Part of what the pool holds,
    *  so it belongs in "collected" — otherwise the card showed $60.00 while the
@@ -167,7 +167,7 @@ export function PoolFundHero({
               ? (
                 <>
                   {isLow ? '−' : ''}{'$'}
-                  <NumberTicker value={Math.abs(poolBalance)} decimalPlaces={2} duration={700} />
+                  <NumberTicker value={Math.abs(poolBalance)} decimalPlaces={2} duration={700} replayOnEnter />
                 </>
               )
               : <RollingNumber value={`${isLow ? '−' : ''}${formatCurrency(Math.abs(poolBalance))}`} />}

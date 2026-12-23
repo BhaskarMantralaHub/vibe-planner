@@ -71,11 +71,12 @@ import type { GalleryPost } from '@/types/cricket';
  * Nothing here re-derives a number its own way.
  *
  * The Next match hero carries the Matches page's ⋮ menu (useMatchMenu,
- * shared — same items and actions), and the headline figures animate
- * on scroll into view: each shared component takes an opt-in prop
- * (SeasonRecord animateNumbers, PoolFundHero animateOnView,
- * LeaderboardList animateValues) that only Home passes, so Matches,
- * Expenses and Stats render statically exactly as before.
+ * shared — same items and actions), and the headline figures count up
+ * every time they scroll into view: each shared component takes an
+ * opt-in prop (SeasonRecord animateNumbers, PoolFundHero animateOnView,
+ * LeaderboardList animateValues) that only Home passes and that puts
+ * its NumberTickers in replay mode, so Matches, Expenses and Stats
+ * render statically exactly as before.
  *
  * A block with nothing to show renders nothing at all — the ForYouStrip
  * rule. Home never shows an empty card.
