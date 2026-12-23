@@ -3,10 +3,10 @@ import { render, act } from '@testing-library/react';
 import { NextMatchHero, type Match } from '@/app/(tools)/cricket/components/MatchSchedule';
 
 /* The Home hero countdown sweep: with animateCountdownOnView the figures
- * count up (NumberTicker) each time the block scrolls into view, then
- * hand back to the live RollingNumber digits. Without the opt-in (the
- * Matches page) the digits are RollingNumber from the start and no
- * ticker ever appears.
+ * count up (NumberTicker) once when the block first scrolls into view,
+ * then hand back to the live RollingNumber digits. Without the opt-in
+ * (the Matches page) the digits are RollingNumber from the start and
+ * no ticker ever appears.
  *
  * The shared setup's IntersectionObserver never fires, so this file
  * installs a controllable one, mirroring number-ticker.test.tsx. */
@@ -124,7 +124,7 @@ describe('NextMatchHero countdown', () => {
     expect(rollingCount(container)).toBe(3);
   });
 
-  it('sweeps on entry, hands back to the rolling digits, and replays on re-entry', () => {
+  it('sweeps once on first entry, hands back to the rolling digits, and does not replay on re-entry', () => {
     const { container } = render(
       <NextMatchHero match={futureMatch()} {...heroProps} animateCountdownOnView />,
     );
@@ -132,7 +132,7 @@ describe('NextMatchHero countdown', () => {
     expect(tickerCount(container)).toBe(0);
     expect(rollingCount(container)).toBe(3);
 
-    // Entry: every countdown block swaps to its count-up ticker.
+    // First entry: every countdown block swaps to its count-up ticker.
     fireAll(true);
     expect(tickerCount(container)).toBe(3);
     expect(rollingCount(container)).toBe(0);
@@ -143,10 +143,12 @@ describe('NextMatchHero countdown', () => {
     expect(tickerCount(container)).toBe(0);
     expect(rollingCount(container)).toBe(3);
 
-    // Scroll away and back (either direction): the sweep replays.
+    // Scroll away and back (either direction): no second sweep — the
+    // animation fires once per page load.
     fireAll(false);
     fireAll(true);
-    expect(tickerCount(container)).toBe(3);
+    expect(tickerCount(container)).toBe(0);
+    expect(rollingCount(container)).toBe(3);
     advance(2000);
     expect(tickerCount(container)).toBe(0);
     expect(rollingCount(container)).toBe(3);

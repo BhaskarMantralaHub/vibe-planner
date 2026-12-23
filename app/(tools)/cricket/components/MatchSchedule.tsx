@@ -482,15 +482,15 @@ export function partitionScheduleMatches(
 }
 
 /* ── Entry sweep for the hero countdown (Home opt-in) ──
- * Watches one block and reports a fresh sweep key every time it scrolls
- * into view — down into view or back up into view, same rule as the
- * NumberTicker replay mode the other Home figures use. The observer
- * stays connected; leaving the viewport rearms it. Disabled (and under
- * prefers-reduced-motion) it never fires, and the block renders exactly
- * as it always has. */
+ * Watches one block and reports a sweep key the first time it scrolls
+ * into view — once per page load, same fire-once rule as the
+ * NumberTicker figures the other Home blocks use. The observer
+ * disconnects after that first entry; scrolling away and back does
+ * not sweep again. Disabled (and under prefers-reduced-motion) it
+ * never fires, and the block renders exactly as it always has. */
 function useEntrySweep(enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  const inViewRef = useRef(false);
+  const firedRef = useRef(false);
   const [sweepKey, setSweepKey] = useState(0);
 
   useEffect(() => {
@@ -500,12 +500,10 @@ function useEntrySweep(enabled: boolean) {
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            if (inViewRef.current) continue;
-            inViewRef.current = true;
+          if (entry.isIntersecting && !firedRef.current) {
+            firedRef.current = true;
             setSweepKey((k) => k + 1);
-          } else if (inViewRef.current) {
-            inViewRef.current = false;
+            observer.disconnect();
           }
         }
       },
@@ -525,7 +523,7 @@ function useEntrySweep(enabled: boolean) {
  * wrong number on the way. The roll is a CSS transition on the motion
  * tokens, which go to 0ms under prefers-reduced-motion.
  *
- * With `animateOnView` (Home only), each entry into the viewport first
+ * With `animateOnView` (Home only), the first entry into the viewport
  * plays a short count-up sweep (NumberTicker, the same component the
  * other Home figures animate with) and then hands the figure back to
  * RollingNumber, so the live minute tick keeps its roll and is never
