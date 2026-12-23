@@ -54,8 +54,8 @@ export interface SeasonRecordProps {
   /** Last five decided results, oldest first. Only rendered with showForm. */
   form?: SeasonFormOutcome[];
   showForm?: boolean;
-  /** Home only: the record's figures count up every time the block
-   *  scrolls into view (NumberTicker in replay mode — its own
+  /** Home only: the record's figures count up once when the block
+   *  first scrolls into view (NumberTicker — its own
    *  IntersectionObserver trigger and reduced-motion handling). Matches
    *  and Stats leave this off, so their record renders exactly as it
    *  always has. */
@@ -91,13 +91,13 @@ export default function SeasonRecord({
             <span key={word}>
               {i > 0 && ' · '}
               {animateNumbers
-                ? <NumberTicker value={n} duration={600} replayOnEnter className="font-semibold text-[var(--text)]" />
+                ? <NumberTicker value={n} duration={600} className="font-semibold text-[var(--text)]" />
                 : <span className="font-semibold tabular-nums text-[var(--text)]">{n}</span>} {word}
             </span>
           ))}
         </Text>
         <Text size="sm" color="muted" tabular className="ml-auto">
-          {animateNumbers ? <NumberTicker value={played} duration={600} replayOnEnter /> : played} played
+          {animateNumbers ? <NumberTicker value={played} duration={600} /> : played} played
         </Text>
       </div>
       {shownForm.length > 0 && (

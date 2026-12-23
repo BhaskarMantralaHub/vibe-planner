@@ -75,13 +75,13 @@ import type { CricketUmpiringDuty, GalleryPost } from '@/types/cricket';
  *
  * The Next match hero carries the Matches page's ⋮ menu (useMatchMenu,
  * shared — same items and actions), and the headline figures count up
- * every time they scroll into view: each shared component takes an
- * opt-in prop (SeasonRecord animateNumbers, PoolFundHero animateOnView,
- * LeaderboardList animateValues) that only Home passes and that puts
- * its NumberTickers in replay mode, so Matches, Expenses and Stats
- * render statically exactly as before. The hero's countdown joins in
- * through animateCountdownOnView: its figures sweep on entry, then hand
- * back to the live rolling tick.
+ * once when they first scroll into view: each shared component takes
+ * an opt-in prop (SeasonRecord animateNumbers, PoolFundHero
+ * animateOnView, LeaderboardList animateValues) that only Home
+ * passes, so Matches, Expenses and Stats render statically exactly as
+ * before. The hero's countdown joins in through
+ * animateCountdownOnView: its figures sweep once on first entry, then
+ * hand back to the live rolling tick.
  *
  * The Umpiring block is dressed as the action item it is — a tinted
  * card with an accent bar and a "Duty" chip, not another plain stat
