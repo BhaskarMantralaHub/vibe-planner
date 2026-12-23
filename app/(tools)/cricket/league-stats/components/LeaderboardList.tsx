@@ -2,8 +2,13 @@
 
 import type { CSSProperties, JSX } from 'react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
+import { NumberTicker } from '@/components/ui/number-ticker';
 import AwardChip, { awardCount } from './AwardChip';
 import PlayerAvatar from './PlayerAvatar';
+
+/** Decimal places a preformatted display string carries ("4.5" → 1,
+ *  "306" → 0) — how an animated figure keeps the static one's shape. */
+const decimalsOf = (display: string) => (display.includes('.') ? display.split('.')[1].length : 0);
 
 export type LeaderboardEntry = {
   id: string | null;
@@ -30,7 +35,7 @@ export type LeaderboardEntry = {
  * even where their bar covers the whole row).
  */
 export default function LeaderboardList({
-  entries, unit, awardsByPlayer, myPlayerId, onPlayerTap, emphasizeLeader = false,
+  entries, unit, awardsByPlayer, myPlayerId, onPlayerTap, emphasizeLeader = false, animateValues = false,
 }: {
   entries: LeaderboardEntry[];
   /** Unit under each figure, singular and plural: ['run', 'runs']. */
@@ -44,6 +49,11 @@ export default function LeaderboardList({
    *  avatar so each discipline's leader reads at a glance. Stats leaves
    *  this off — there the full table is the context, not the leader. */
   emphasizeLeader?: boolean;
+  /** Home only: the headline figures count up when they scroll into
+   *  view (NumberTicker — its own IntersectionObserver trigger and
+   *  reduced-motion handling), keeping the display string's decimals.
+   *  Stats leaves this off; its figures render statically. */
+  animateValues?: boolean;
 }): JSX.Element {
   // Rows glide to their new rank when the board re-sorts (tab or season
   // switch) instead of snapping — the table view has its own FLIP glide;
@@ -102,7 +112,16 @@ export default function LeaderboardList({
             </span>
             <span className="relative flex flex-shrink-0 flex-col items-end">
               <span className="text-[22px] font-bold leading-none tracking-tight tabular-nums text-[var(--text)]">
-                {e.display}
+                {animateValues
+                  ? (
+                    <NumberTicker
+                      value={e.value}
+                      duration={600}
+                      decimalPlaces={decimalsOf(e.display)}
+                      className="font-bold leading-none tracking-tight text-[var(--text)]"
+                    />
+                  )
+                  : e.display}
               </span>
               <span className="mt-1 text-[12px] leading-none text-[var(--muted)]">{label}</span>
             </span>

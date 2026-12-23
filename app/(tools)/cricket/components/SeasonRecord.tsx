@@ -1,6 +1,7 @@
 'use client';
 
 import { Text } from '@/components/ui';
+import { NumberTicker } from '@/components/ui/number-ticker';
 
 /**
  * Season record + recent form — THE one rendering of the season's W-L
@@ -53,6 +54,11 @@ export interface SeasonRecordProps {
   /** Last five decided results, oldest first. Only rendered with showForm. */
   form?: SeasonFormOutcome[];
   showForm?: boolean;
+  /** Home only: the record's figures count up when the block scrolls
+   *  into view (NumberTicker — its own IntersectionObserver trigger and
+   *  reduced-motion handling). Matches and Stats leave this off, so
+   *  their record renders exactly as it always has. */
+  animateNumbers?: boolean;
 }
 
 export default function SeasonRecord({
@@ -63,6 +69,7 @@ export default function SeasonRecord({
   played,
   form = [],
   showForm = false,
+  animateNumbers = false,
 }: SeasonRecordProps) {
   if (played === 0) return null;
   const parts: Array<[number, string]> = [[wins, 'won'], [losses, 'lost']];
@@ -82,11 +89,15 @@ export default function SeasonRecord({
           {parts.map(([n, word], i) => (
             <span key={word}>
               {i > 0 && ' · '}
-              <span className="font-semibold tabular-nums text-[var(--text)]">{n}</span> {word}
+              {animateNumbers
+                ? <NumberTicker value={n} duration={600} className="font-semibold text-[var(--text)]" />
+                : <span className="font-semibold tabular-nums text-[var(--text)]">{n}</span>} {word}
             </span>
           ))}
         </Text>
-        <Text size="sm" color="muted" tabular className="ml-auto">{played} played</Text>
+        <Text size="sm" color="muted" tabular className="ml-auto">
+          {animateNumbers ? <NumberTicker value={played} duration={600} /> : played} played
+        </Text>
       </div>
       {shownForm.length > 0 && (
         <div

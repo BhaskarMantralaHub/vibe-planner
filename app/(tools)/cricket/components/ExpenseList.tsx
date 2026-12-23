@@ -13,6 +13,7 @@ const CATEGORY_ICONS: Record<string, React.ComponentType<{ size?: number; classN
 import { formatCurrency, formatDate, computeSeasonPool } from '../lib/utils';
 import { cn } from '@/lib/utils';
 import { EmptyState, RollingNumber, Text, Badge, Spinner, ActionSheet, ComposerModal, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
+import { NumberTicker } from '@/components/ui/number-ticker';
 import { Drawer, DrawerHandle, DrawerTitle, DrawerHeader, DrawerBody } from '@/components/ui/drawer';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -56,13 +57,29 @@ function DeleteConfirm({ description, permanent, onConfirm, onCancel }: { descri
   );
 }
 
+/* A money figure in the hero, formatted exactly as formatCurrency
+ * renders it. With animate on (Home only), the digits count up when the
+ * figure scrolls into view — NumberTicker carries its own
+ * IntersectionObserver trigger and reduced-motion handling; the $ is
+ * static text in front of it, the same way the ledger's signs already
+ * sit in front of their figures. */
+function HeroMoney({ value, animate, duration = 650 }: { value: number; animate?: boolean; duration?: number }) {
+  if (!animate) return <>{formatCurrency(value)}</>;
+  return (
+    <>
+      {'$'}
+      <NumberTicker value={Math.abs(value)} decimalPlaces={2} duration={duration} />
+    </>
+  );
+}
+
 /* ── Pool Fund Hero — refined: one focal number + integrated bar + stat strip.
    Exported: Home's Money block renders this same hero (fed by the same
    computeSeasonPool figures) so the pool reads identically wherever it
    appears — never a forked copy. ── */
 export function PoolFundHero({
   totalFees, totalSponsorship, totalSpent, poolBalance, isLow, perPerson, hasPlayers,
-  carriedForward = 0, onNavigate, onJumpToList, onExpensesView = true,
+  carriedForward = 0, onNavigate, onJumpToList, onExpensesView = true, animateOnView = false,
 }: {
   totalFees: number; totalSponsorship: number; totalSpent: number;
   poolBalance: number; isLow: boolean; perPerson: number; hasPlayers: boolean;
@@ -72,6 +89,11 @@ export function PoolFundHero({
    *  too — off-view there is no carried-forward entry below the hero
    *  for it to scroll to. Both cells' spoken names follow suit. */
   onExpensesView?: boolean;
+  /** Home only: the hero's figures count up when they scroll into view
+   *  (see HeroMoney) instead of the focal figure's usual value-change
+   *  roll. Expenses leaves this off — its hero renders exactly as it
+   *  always has. */
+  animateOnView?: boolean;
   /** Money carried in from the previous season. Part of what the pool holds,
    *  so it belongs in "collected" — otherwise the card showed $60.00 while the
    *  carried-forward entry immediately above it showed +$233.21. */
@@ -141,14 +163,21 @@ export function PoolFundHero({
               color: isLow ? 'var(--split-owe)' : 'var(--text)',
               fontFeatureSettings: '"tnum"',
             }}>
-            <RollingNumber value={`${isLow ? '−' : ''}${formatCurrency(Math.abs(poolBalance))}`} />
+            {animateOnView
+              ? (
+                <>
+                  {isLow ? '−' : ''}{'$'}
+                  <NumberTicker value={Math.abs(poolBalance)} decimalPlaces={2} duration={700} />
+                </>
+              )
+              : <RollingNumber value={`${isLow ? '−' : ''}${formatCurrency(Math.abs(poolBalance))}`} />}
           </span>
         </div>
         {totalCollected > 0 && (
           <Text as="p" size="xs" color="muted" className="mb-5">
-            <Text as="span" weight="semibold" tabular>{formatCurrency(remaining)}</Text>
+            <Text as="span" weight="semibold" tabular><HeroMoney value={remaining} animate={animateOnView} /></Text>
             {' '}of{' '}
-            <Text as="span" tabular>{formatCurrency(totalCollected)}</Text>
+            <Text as="span" tabular><HeroMoney value={totalCollected} animate={animateOnView} /></Text>
             {' '}collected
           </Text>
         )}
@@ -166,7 +195,7 @@ export function PoolFundHero({
             </div>
             <div className="flex items-center justify-between mt-1.5">
               <Text size="2xs" color="dim" tabular>{Math.round(spentPct)}% spent</Text>
-              <Text size="2xs" color="dim" tabular>{formatCurrency(remaining)} left</Text>
+              <Text size="2xs" color="dim" tabular><HeroMoney value={remaining} animate={animateOnView} /> left</Text>
             </div>
           </div>
         )}
@@ -269,7 +298,7 @@ export function PoolFundHero({
                   <span aria-hidden style={{ color: sign === '+' ? 'var(--split-credit)' : 'var(--muted)' }}>
                     {sign}
                   </span>
-                  {formatCurrency(value)}
+                  <HeroMoney value={value} animate={animateOnView} />
                 </Text>
               </button>
             );
