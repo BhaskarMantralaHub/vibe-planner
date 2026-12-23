@@ -568,8 +568,17 @@ function CricketDashboard() {
     );
   }
 
+  // The root's bottom padding is FAB clearance (--cricket-content-bottom:
+  // room for the 56px floating share button), and it is only owed when a
+  // FAB actually renders — the same condition the ShareFab block below
+  // uses. Home and Fees hide the FAB, so there the padding collapses and
+  // the footer follows the content instead of floating in a void.
+  const fabVisible = !!selectedSeasonId && (activeView === 'splits'
+    ? isAdmin
+    : activeView !== 'fees' && activeView !== 'home');
+
   return (
-    <div className="relative min-h-screen w-full px-3 pt-5 pb-cricket-nav sm:px-4 lg:px-8 overflow-hidden">
+    <div className={`relative min-h-screen w-full px-3 pt-5 sm:px-4 lg:px-8 overflow-hidden ${fabVisible ? 'pb-cricket-nav' : 'pb-2'}`}>
       {/* Header — greeting + pulse */}
       {(() => {
         const hour = new Date().getHours();
@@ -745,9 +754,7 @@ function CricketDashboard() {
       {/* Modals */}
       <ExpenseForm />
 
-      {/* Spacer for fixed bottom tab bar */}
-      <div className="h-24" />
-      <PageFooter className="mb-24" />
+      <PageFooter />
     </div>
   );
 }
