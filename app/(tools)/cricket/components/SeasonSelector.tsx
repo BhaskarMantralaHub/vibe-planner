@@ -9,9 +9,12 @@ import { Check, ChevronDown } from 'lucide-react';
 /**
  * Season picker.
  *
- * Rendered on four screens: the cricket dashboard, League Schedule, Umpiring,
- * and League Stats. Changing it changes what every number on those pages means,
- * so it is deliberately a modal bottom sheet rather than a dropdown.
+ * Rendered on the cricket dashboard, Umpiring, and every Matches-section
+ * tab (Matches, Stats, Chances). On the Matches-section tabs it always sits
+ * in the page shell's header — top-right, above the tab switcher — so it
+ * never changes position when switching tabs. Changing it changes what
+ * every number on those pages means, so it is deliberately a modal bottom
+ * sheet rather than a dropdown.
  *
  * ── Why it stopped being a dropdown ────────────────────────────────────────
  *  1. CLIPPING. The old menu was `absolute top-full` and on League Stats it

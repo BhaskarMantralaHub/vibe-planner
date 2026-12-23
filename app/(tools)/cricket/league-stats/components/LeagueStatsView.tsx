@@ -20,7 +20,6 @@ import {
 import { ChartColumnBig, Star, Hand, ListOrdered, Table2 } from 'lucide-react';
 import { MdSportsCricket } from 'react-icons/md';
 import { GiTennisBall } from 'react-icons/gi';
-import SeasonSelector from '../../components/SeasonSelector';
 import LeaderboardList from './LeaderboardList';
 import LeaderboardTable, { type TableColumn } from './LeaderboardTable';
 import PlayerDetailSheet from './PlayerDetailSheet';
@@ -355,31 +354,33 @@ const computeAllRound = (
 
 
 /**
- * Season header: the season pill, and on the right the season's record with
- * the last five results under it (oldest to newest, newest on the right, the
- * way a scorebook reads). Win/loss is the one place this page uses colour,
+ * Season record: on the right, the season's record with the last five
+ * results under it (oldest to newest, newest on the right, the way a
+ * scorebook reads). Win/loss is the one place this page uses colour,
  * because there it carries meaning.
+ *
+ * The season pill is NOT here any more: it lives in the page shell's header
+ * (top-right, above the tab switcher), the same spot as on Matches and
+ * Chances, so it doesn't jump when switching tabs.
  *
  * Deliberately NOT sticky: `main { overflow-x: hidden }` in globals.css makes
  * `main` a scroll container, which neutralises descendant sticky altogether.
  */
 type FormOutcome = 'won' | 'lost' | 'draw';
 function SeasonHeader({
-  won, lost, undecided, total, formDescending, seasonSelector,
+  won, lost, undecided, total, formDescending,
 }: {
   won: number;
   lost: number;
   undecided: number;
   total: number;
   formDescending: FormOutcome[];
-  seasonSelector: React.ReactNode;
 }) {
   const recent = formDescending.slice(0, 5).reverse();
   const word = (o: FormOutcome) => (o === 'won' ? 'won' : o === 'lost' ? 'lost' : 'drawn');
+  if (total === 0) return null;
   return (
-    <div className="flex items-center justify-between gap-3 pt-3">
-      <div className="min-w-0">{seasonSelector}</div>
-      {total > 0 && (
+    <div className="flex items-center justify-end gap-3 pt-3">
         <div className="flex flex-shrink-0 flex-col items-end gap-1.5">
           <span
             className="text-[17px] font-semibold leading-none tabular-nums text-[var(--text)]"
@@ -408,7 +409,6 @@ function SeasonHeader({
             </span>
           )}
         </div>
-      )}
     </div>
   );
 }
@@ -419,8 +419,8 @@ export default function LeagueStatsView() {
   const { currentTeamId, userTeams, user } = useAuthStore();
   // Pull the cricket-store's seasons loader. Landing directly on
   // /cricket/league-stats (no prior cricket-page visit) leaves `seasons`
-  // empty, which makes the SeasonSelector in the hero render "No seasons".
-  // Trigger a load on mount — cheap query, idempotent.
+  // empty, which makes the SeasonSelector in the page header render
+  // "No seasons". Trigger a load on mount — cheap query, idempotent.
   const loadSeasons = useCricketStore((s) => s.loadSeasons);
   // Seasons and the current selection now DRIVE this page's figures, so unlike
   // before they are subscribed to: changing the pill must re-scope the stats.
@@ -998,7 +998,6 @@ export default function LeagueStatsView() {
         undecided={summary.undecided}
         total={summary.total}
         formDescending={summary.formDescending}
-        seasonSelector={<SeasonSelector />}
       />
 
       <SegmentedControl
@@ -1149,8 +1148,7 @@ function TabEmptyState({
 function LeagueStatsSkeleton({ viewMode }: { viewMode: ViewMode }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 pt-3">
-        <Skeleton className="h-[38px] w-[150px] rounded-full" />
+      <div className="flex items-center justify-end gap-3 pt-3">
         <div className="flex flex-col items-end gap-1.5">
           <Skeleton className="h-[17px] w-16 rounded-md" />
           <Skeleton className="h-3 w-[72px] rounded-md" />

@@ -7,7 +7,6 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { Text, Skeleton, EmptyState } from '@/components/ui';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { ChevronDown, Hand } from 'lucide-react';
-import SeasonSelector from '../../components/SeasonSelector';
 import { matchIdsForLeague } from '../../league-stats/lib/seasonAggregates';
 import {
   buildPlayerMatchLines,
@@ -322,22 +321,11 @@ export default function ChancesView() {
     );
   }
 
+  // No header here: the page shell owns the shared Matches-section header
+  // (page name + season pill top-right, above the tab switcher), identical
+  // on Matches, Stats and Chances so the pill never jumps between tabs.
   return (
     <div className="space-y-4">
-      {/* Same editorial header as Matches: title is the page's name, season
-          pill on the right. */}
-      <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <Text as="h1" size="2xl" weight="bold" tracking="tight">Chances</Text>
-          <Text as="p" size="xs" color="muted" className="mt-0.5">
-            Who got a chance to play, bat and bowl
-          </Text>
-        </div>
-        <div className="flex-shrink-0">
-          <SeasonSelector />
-        </div>
-      </div>
-
       {rows.length === 0 ? (
         <EmptyState
           icon={<Hand size={32} />}
