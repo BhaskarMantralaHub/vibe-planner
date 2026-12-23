@@ -638,9 +638,12 @@ function CricketDashboard() {
         <>
 
           {/* Share — extracted from the pill into a standalone FAB. Hidden on
-              the Fees view only: that screen already carries its meaningful
+              the Fees view: that screen already carries its meaningful
               share ("Post a fees reminder to the group"), and a floating
               button over a payment list can obscure amounts and Mark paid.
+              Hidden on Home too (owner's call, Dec 2026): the snapshot is a
+              glance-and-go front door, and the floating button sat over
+              its blocks doing nothing the working views don't do better.
 
               On Splits the FAB shares the SETTLEMENT report instead of the
               season/pool report. Two share buttons on one screen forced the
@@ -654,7 +657,7 @@ function CricketDashboard() {
                 seasonName={seasons.find((s) => s.id === selectedSeasonId)?.name ?? 'this season'}
               />
             )
-          ) : activeView !== 'fees' ? (
+          ) : activeView !== 'fees' && activeView !== 'home' ? (
             <ShareFab />
           ) : null}
 
@@ -685,7 +688,7 @@ function CricketDashboard() {
           {/* The four Summary Stats tiles and the "For you" strip used to
               sit here, on what was the landing (players) view. Home — the
               snapshot — replaced both: its Money block renders the
-              Expenses page's own PoolFundHero + CategoryDonut (fed by
+              Expenses page's own PoolFundHero (fed by
               the same pool computation below), and the strip's next-match
               and umpiring rows grew into full blocks there. SummaryStats
               itself stays exported above for its tests; nothing renders
