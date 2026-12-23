@@ -933,21 +933,20 @@ export default function LeagueStatsView() {
     <>
     <div className="space-y-4">
       {/* Season record — the SAME shared SeasonRecord Matches renders
-          (labelled record line + form chips); this page keeps only the
-          placement: right-aligned under the shell header. The season pill
-          is NOT here: it lives in the page shell's header (top-right,
-          above the tab switcher), the same spot as on Matches and Chances,
-          so it doesn't jump when switching tabs. */}
-      <div className="flex justify-end pt-3">
-        <SeasonRecord
-          wins={summary.won}
-          losses={summary.lost}
-          noResult={summary.undecided}
-          played={summary.total}
-          form={summary.formDescending.slice(0, 5).reverse()}
-          showForm
-        />
-      </div>
+          (labelled record line + form chips), in the same layout as on
+          Matches: left-aligned, full width, directly under the shell
+          header. The season pill is NOT here: it lives in the page
+          shell's header (top-right, above the tab switcher), the same
+          spot as on Matches and Chances, so it doesn't jump when
+          switching tabs. */}
+      <SeasonRecord
+        wins={summary.won}
+        losses={summary.lost}
+        noResult={summary.undecided}
+        played={summary.total}
+        form={summary.formDescending.slice(0, 5).reverse()}
+        showForm
+      />
 
       <SegmentedControl
         ariaLabel="Discipline"
