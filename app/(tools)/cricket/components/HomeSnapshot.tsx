@@ -654,17 +654,25 @@ export default function HomeSnapshot({
 
   return (
     <div>
-      {/* Season record & form — the shared component, bare under the
-          greeting exactly as the mockup has it. Renders nothing until
-          the season has a completed match. */}
-      {matchesReady
-        ? <SeasonRecord {...record} showForm animateNumbers />
-        : (
-          <div className="space-y-2 px-0.5 pt-1" aria-hidden="true">
-            <Skeleton className="h-4 w-56" />
-            <Skeleton className="h-4 w-40" />
-          </div>
-        )}
+      {/* Season record & form — the shared component, under the
+          greeting. Renders nothing until the season has a completed
+          match. The px-3 wrapper is Home's alone: the component's rows
+          carry only px-1, while every other Home section's content is
+          inset px-4 inside its card (duty card, Top performers, the
+          match hero), so bare the record's text hugged the page edge
+          next to theirs. px-3 here + the component's px-1 = the same
+          px-4 content inset; Matches and Stats render the component
+          bare, as before, and are untouched. */}
+      <div className="px-3">
+        {matchesReady
+          ? <SeasonRecord {...record} showForm animateNumbers />
+          : (
+            <div className="space-y-2 px-1 pt-1" aria-hidden="true">
+              <Skeleton className="h-4 w-56" />
+              <Skeleton className="h-4 w-40" />
+            </div>
+          )}
+      </div>
 
       {!matchesReady ? (
         <div className="mt-6">
