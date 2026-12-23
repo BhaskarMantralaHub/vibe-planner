@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useCricketStore } from '@/stores/cricket-store';
 import { useAuthStore } from '@/stores/auth-store';
 import type { GalleryPost as GalleryPostType, GalleryTag, GalleryComment, GalleryLike, CommentReaction, CricketPlayer } from '@/types/cricket';
@@ -146,6 +147,14 @@ function FullscreenViewer({ photos, initialIndex = 0, caption, players, onClose 
   useEffect(() => {
     scrollRef.current?.scrollTo({ left: initialIndex * (scrollRef.current?.clientWidth ?? 0), behavior: 'instant' as ScrollBehavior });
   }, [initialIndex]);
+
+  // Lock the page behind the viewer while it's open — the viewer is the
+  // only thing that should move (its own photo strip aside).
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prevOverflow; };
+  }, []);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -1033,7 +1042,18 @@ export default function GalleryPostCard({
         </div>
       </div>
 
-      {fullscreen && photos.length > 0 && <FullscreenViewer photos={photos} initialIndex={activePhoto} caption={post.caption} players={players} onClose={() => setFullscreen(false)} />}
+      {/* Portaled to <body>: the dashboard wraps every view in an
+          animate-view-in div whose retained transform (fill-mode both,
+          ending at translateY(0)) becomes the containing block for fixed
+          descendants — inline, the viewer was sized to the whole page on
+          Home and the photo floated mid-page while the page scrolled
+          behind it. At body level it is a true viewport overlay, exactly
+          as on the Moments page (the same mechanism the PlayerManager
+          photo lightbox uses). */}
+      {fullscreen && photos.length > 0 && createPortal(
+        <FullscreenViewer photos={photos} initialIndex={activePhoto} caption={post.caption} players={players} onClose={() => setFullscreen(false)} />,
+        document.body,
+      )}
 
       <ConfirmDeleteDrawer
         open={showDeleteConfirm}
