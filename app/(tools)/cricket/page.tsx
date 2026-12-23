@@ -485,12 +485,7 @@ function CricketDashboard() {
   }, [selectedSeasonId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Compute summary stats
-  const season = useCricketStore.getState().seasons.find((s) => s.id === selectedSeasonId);
-  const feeAmount = season?.fee_amount ?? 60;
   const seasonExpensesList = expenses.filter((e) => e.season_id === selectedSeasonId && !e.deleted_at);
-  const seasonFees = fees.filter((f) => f.season_id === selectedSeasonId);
-  // Counted over the BILLABLE ROSTER via countFeesPaid — see its comment.
-  const feesPaid = countFeesPaid(activePlayers, seasonFees, feeAmount);
 
   /**
    * Pool position for this season, INCLUDING whatever carried over.
@@ -615,7 +610,10 @@ function CricketDashboard() {
           // before it ever truncates (line-clamp only ellipsizes at a line
           // boundary, so it never cuts mid-word). The season chip keeps its
           // full width and stays top-right; readability beats one line.
-          <div className="mb-3 flex items-center justify-between gap-3">
+          // Home breathes a little more above the greeting (mt-3): the
+          // snapshot is the app's front door and the final design gives
+          // its first block air the working views don't need.
+          <div className={'mb-3 flex items-center justify-between gap-3' + (activeView === 'home' ? ' mt-3' : '')}>
             <div className="min-w-0 flex-1">
               <Text as="h2" size="xl" weight="bold" tracking="tight" className="line-clamp-2 break-words leading-tight sm:text-[24px]">
                 {timeGreeting}{firstName ? `, ${firstName}` : ''}
@@ -686,21 +684,24 @@ function CricketDashboard() {
           {(activeTab === 'finances' || activeView === 'players' || activeView === 'home') && <PastSeasonNotice />}
           {/* The four Summary Stats tiles and the "For you" strip used to
               sit here, on what was the landing (players) view. Home — the
-              snapshot — replaced both: the tiles' figures live on in its
-              compact Money card (fed by the same pool/fees computation
-              below), and the strip's next-match and umpiring rows grew
-              into full blocks there. SummaryStats itself stays exported
-              above for its tests; nothing renders it now. */}
+              snapshot — replaced both: its Money block renders the
+              Expenses page's own PoolFundHero + CategoryDonut (fed by
+              the same pool computation below), and the strip's next-match
+              and umpiring rows grew into full blocks there. SummaryStats
+              itself stays exported above for its tests; nothing renders
+              it now. */}
 
           {/* Content — remounts per view; view-in is the brief's subtle
               opacity + 6px rise, replacing the plain fade */}
           <div key={activeView} className="min-w-0 animate-view-in">
             {activeView === 'home' && (
               <HomeSnapshot
-                poolBalance={poolBalance}
+                totalFees={pool.feesCollected}
+                totalSponsorship={pool.sponsorshipsCollected}
                 totalSpent={totalSpent}
-                feesPaid={feesPaid}
-                feesTotal={activePlayers.length}
+                poolBalance={poolBalance}
+                carriedForward={pool.carried.amount}
+                onNavigateView={handleViewChange}
               />
             )}
             {activeView === 'players' && <PlayerManager />}

@@ -56,13 +56,22 @@ function DeleteConfirm({ description, permanent, onConfirm, onCancel }: { descri
   );
 }
 
-/* ── Pool Fund Hero — refined: one focal number + integrated bar + stat strip ── */
-function PoolFundHero({
+/* ── Pool Fund Hero — refined: one focal number + integrated bar + stat strip.
+   Exported: Home's Money block renders this same hero (fed by the same
+   computeSeasonPool figures) so the pool reads identically wherever it
+   appears — never a forked copy. ── */
+export function PoolFundHero({
   totalFees, totalSponsorship, totalSpent, poolBalance, isLow, perPerson, hasPlayers,
-  carriedForward = 0, onNavigate, onJumpToList,
+  carriedForward = 0, onNavigate, onJumpToList, onExpensesView = true,
 }: {
   totalFees: number; totalSponsorship: number; totalSpent: number;
   poolBalance: number; isLow: boolean; perPerson: number; hasPlayers: boolean;
+  /** False when the hero is rendered somewhere other than the Expenses
+   *  view (Home): the Spent cell then navigates there instead of being
+   *  marked as the current view, and the Carried cell navigates there
+   *  too — off-view there is no carried-forward entry below the hero
+   *  for it to scroll to. Both cells' spoken names follow suit. */
+  onExpensesView?: boolean;
   /** Money carried in from the previous season. Part of what the pool holds,
    *  so it belongs in "collected" — otherwise the card showed $60.00 while the
    *  carried-forward entry immediately above it showed +$233.21. */
@@ -200,20 +209,23 @@ function PoolFundHero({
                 label: 'Carried',
                 value: carriedForward,
                 sign: '+',
-                // The carried-forward entry sits right below this hero and
-                // carries the lock control, so this scrolls rather than
-                // navigating.
-                action: 'scroll-top',
-                spoken: 'Show the carried forward entry below',
+                // On the Expenses view the carried-forward entry sits
+                // right below this hero and carries the lock control, so
+                // this scrolls rather than navigating. Off-view (Home)
+                // there is no such entry on the page — the cell opens
+                // the Expenses view, where the entry lives.
+                action: onExpensesView ? 'scroll-top' : 'expenses',
+                spoken: onExpensesView ? 'Show the carried forward entry below' : 'Go to expenses',
               } as const]
               : []),
             { label: 'Fees', value: totalFees, sign: '+', action: 'fees', spoken: 'Go to season fees' } as const,
             { label: 'Sponsors', value: totalSponsorship, sign: '+', action: 'sponsors', spoken: 'Go to sponsors' } as const,
             {
               // Already on the Expenses view — the list below IS the breakdown
-              // of this number, so this scrolls to it.
+              // of this number, so this scrolls to it. Rendered elsewhere
+              // (Home), the same cell navigates to that list instead.
               label: 'Spent', value: totalSpent, sign: '−', action: 'scroll-list',
-              spoken: 'Currently showing. Jump to the expense list',
+              spoken: onExpensesView ? 'Currently showing. Jump to the expense list' : 'Go to expenses',
             } as const,
           ]).map(({ label, value, sign, action, spoken }, idx, cells) => {
             const four = cells.length === 4;
@@ -226,12 +238,15 @@ function PoolFundHero({
               <button
                 key={label}
                 type="button"
-                aria-current={action === 'scroll-list' ? 'true' : undefined}
+                aria-current={action === 'scroll-list' && onExpensesView ? 'true' : undefined}
                 aria-label={`${label}: ${sign === '−' ? 'minus ' : ''}${formatCurrency(value)}. ${spoken}.`}
                 onClick={() => {
                   if (action === 'scroll-top') {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
-                  } else if (action === 'scroll-list') {
+                  } else if (action === 'scroll-list' || action === 'expenses') {
+                    // 'expenses' occurs only off-view (Home), where the
+                    // host wires onJumpToList to open the Expenses view
+                    // rather than scroll within this one.
                     onJumpToList?.();
                   } else {
                     onNavigate?.(action);

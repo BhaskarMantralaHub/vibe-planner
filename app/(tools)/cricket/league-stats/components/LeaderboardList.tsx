@@ -30,7 +30,7 @@ export type LeaderboardEntry = {
  * even where their bar covers the whole row).
  */
 export default function LeaderboardList({
-  entries, unit, awardsByPlayer, myPlayerId, onPlayerTap,
+  entries, unit, awardsByPlayer, myPlayerId, onPlayerTap, emphasizeLeader = false,
 }: {
   entries: LeaderboardEntry[];
   /** Unit under each figure, singular and plural: ['run', 'runs']. */
@@ -40,6 +40,10 @@ export default function LeaderboardList({
   /** The signed-in player's id — their row is tinted (.my-row). */
   myPlayerId?: string | null;
   onPlayerTap: (playerId: string) => void;
+  /** Home's snapshot groups only: the group's #1 gets a larger, ringed
+   *  avatar so each discipline's leader reads at a glance. Stats leaves
+   *  this off — there the full table is the context, not the leader. */
+  emphasizeLeader?: boolean;
 }): JSX.Element {
   // Rows glide to their new rank when the board re-sorts (tab or season
   // switch) instead of snapping — the table view has its own FLIP glide;
@@ -82,7 +86,13 @@ export default function LeaderboardList({
             >
               {rank}
             </span>
-            <PlayerAvatar name={e.name} photoUrl={e.photoUrl} size={40} className="relative" />
+            <PlayerAvatar
+              name={e.name}
+              photoUrl={e.photoUrl}
+              size={emphasizeLeader && rank === 1 ? 48 : 40}
+              ringColor={emphasizeLeader && rank === 1 ? 'var(--cricket)' : undefined}
+              className="relative"
+            />
             <span className="relative flex min-w-0 flex-1 flex-col">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="min-w-0 truncate text-[16px] font-semibold leading-snug text-[var(--text)]">{e.name}</span>
