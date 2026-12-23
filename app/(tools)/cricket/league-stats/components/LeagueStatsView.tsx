@@ -10,8 +10,8 @@ import {
   EmptyState,
   SegmentedControl,
 } from '@/components/ui';
-import { NumberTicker } from '@/components/ui/number-ticker';
 import type { CricketPlayer } from '@/types/cricket';
+import SeasonRecord from '../../components/SeasonRecord';
 import { myCricketPlayer } from '../../lib/my-player';
 import {
   computeChances,
@@ -352,66 +352,6 @@ const computeAllRound = (
     .sort((a, b) => b.score - a.score);
 };
 
-
-/**
- * Season record: on the right, the season's record with the last five
- * results under it (oldest to newest, newest on the right, the way a
- * scorebook reads). Win/loss is the one place this page uses colour,
- * because there it carries meaning.
- *
- * The season pill is NOT here any more: it lives in the page shell's header
- * (top-right, above the tab switcher), the same spot as on Matches and
- * Chances, so it doesn't jump when switching tabs.
- *
- * Deliberately NOT sticky: `main { overflow-x: hidden }` in globals.css makes
- * `main` a scroll container, which neutralises descendant sticky altogether.
- */
-type FormOutcome = 'won' | 'lost' | 'draw';
-function SeasonHeader({
-  won, lost, undecided, total, formDescending,
-}: {
-  won: number;
-  lost: number;
-  undecided: number;
-  total: number;
-  formDescending: FormOutcome[];
-}) {
-  const recent = formDescending.slice(0, 5).reverse();
-  const word = (o: FormOutcome) => (o === 'won' ? 'won' : o === 'lost' ? 'lost' : 'drawn');
-  if (total === 0) return null;
-  return (
-    <div className="flex items-center justify-end gap-3 pt-3">
-        <div className="flex flex-shrink-0 flex-col items-end gap-1.5">
-          <span
-            className="text-[17px] font-semibold leading-none tabular-nums text-[var(--text)]"
-            aria-label={`${won} won, ${lost} lost${undecided > 0 ? `, ${undecided} undecided` : ''}`}
-          >
-            {/* The season record is this page's ONE headline count-up —
-                deliberately not repeated on the rows below. */}
-            <NumberTicker value={won} /><span className="text-[13px] font-medium text-[var(--muted)]"> W</span>
-            <span className="ml-2"><NumberTicker value={lost} /></span><span className="text-[13px] font-medium text-[var(--muted)]"> L</span>
-          </span>
-          {recent.length > 0 && (
-            <span
-              className="flex items-center gap-1 text-[12px] font-semibold leading-none"
-              aria-label={`Last ${recent.length}, newest last: ${recent.map(word).join(', ')}`}
-            >
-              {recent.map((o, i) => (
-                <span
-                  key={i}
-                  aria-hidden
-                  className="w-3 text-center"
-                  style={{ color: o === 'won' ? 'var(--credit-text)' : o === 'lost' ? 'var(--danger-text)' : 'var(--muted)' }}
-                >
-                  {o === 'won' ? 'W' : o === 'lost' ? 'L' : 'D'}
-                </span>
-              ))}
-            </span>
-          )}
-        </div>
-    </div>
-  );
-}
 
 // ── Main component ────────────────────────────────────────────────────────
 
@@ -992,13 +932,22 @@ export default function LeagueStatsView() {
   return (
     <>
     <div className="space-y-4">
-      <SeasonHeader
-        won={summary.won}
-        lost={summary.lost}
-        undecided={summary.undecided}
-        total={summary.total}
-        formDescending={summary.formDescending}
-      />
+      {/* Season record — the SAME shared SeasonRecord Matches renders
+          (labelled record line + form chips); this page keeps only the
+          placement: right-aligned under the shell header. The season pill
+          is NOT here: it lives in the page shell's header (top-right,
+          above the tab switcher), the same spot as on Matches and Chances,
+          so it doesn't jump when switching tabs. */}
+      <div className="flex justify-end pt-3">
+        <SeasonRecord
+          wins={summary.won}
+          losses={summary.lost}
+          noResult={summary.undecided}
+          played={summary.total}
+          form={summary.formDescending.slice(0, 5).reverse()}
+          showForm
+        />
+      </div>
 
       <SegmentedControl
         ariaLabel="Discipline"

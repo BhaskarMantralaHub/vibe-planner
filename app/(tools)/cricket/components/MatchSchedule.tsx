@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { buildSquadPollText, buildMatchReminderText } from '@/lib/duty-share';
 import { computeMatchPerformers } from '../lib/match-performers';
 import PlayerAvatar from '../league-stats/components/PlayerAvatar';
+import SeasonRecord, { type SeasonFormOutcome } from './SeasonRecord';
 import MatchForm from './MatchForm';
 import ResultForm from './ResultForm';
 import CricketFab from './CricketFab';
@@ -437,73 +438,6 @@ function groupByMonth(matches: Match[]): { label: string; matches: Match[] }[] {
     entries.push(tbdEntry);
   }
   return entries.map(([label, matches]) => ({ label, matches }));
-}
-
-/* ── Season Record Summary ── */
-function SeasonRecord({ completed, showForm }: { completed: Match[]; showForm?: boolean }) {
-  if (completed.length === 0) return null;
-  const wins = completed.filter((m) => m.result === 'won').length;
-  const losses = completed.filter((m) => m.result === 'lost').length;
-  const draws = completed.filter((m) => m.result === 'draw').length;
-  const noResult = completed.filter((m) => !m.result).length;
-  const parts: Array<[number, string]> = [[wins, 'won'], [losses, 'lost']];
-  if (draws > 0) parts.push([draws, 'tied']);
-  if (noResult > 0) parts.push([noResult, 'no result']);
-
-  // Recent form, Completed tab only: the last five DECIDED results as
-  // W/L/D chips, oldest first so the strip reads left-to-right like a
-  // scorebook (newest on the right — same convention as the Stats header).
-  // `completed` arrives newest-first; no-result fixtures carry no form.
-  const form = showForm
-    ? completed.filter((m) => m.result).slice(0, 5).reverse()
-    : [];
-  const formWord = (r: Match['result']) => (r === 'won' ? 'won' : r === 'lost' ? 'lost' : 'tied');
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
-        {/* Labelled: unlabelled, this line floated between the hero and the
-            action buttons and read as part of neither. */}
-        <Text size="2xs" weight="bold" uppercase tracking="wider" color="dim" className="flex-shrink-0">
-          Season
-        </Text>
-        <Text size="sm" color="muted">
-          {parts.map(([n, word], i) => (
-            <span key={word}>
-              {i > 0 && ' · '}
-              <span className="font-semibold tabular-nums text-[var(--text)]">{n}</span> {word}
-            </span>
-          ))}
-        </Text>
-        <Text size="sm" color="muted" tabular className="ml-auto">{completed.length} played</Text>
-      </div>
-      {form.length > 0 && (
-        <div
-          className="flex items-center gap-1.5 px-1"
-          role="img"
-          aria-label={`Recent form, oldest first: ${form.map((m) => formWord(m.result)).join(', ')}`}
-        >
-          <Text size="2xs" weight="bold" uppercase tracking="wider" color="dim" className="flex-shrink-0">
-            Form
-          </Text>
-          {form.map((m) => (
-            <span
-              key={m.id}
-              aria-hidden
-              className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-bold"
-              style={m.result === 'won'
-                ? { background: 'color-mix(in srgb, var(--green) 16%, transparent)', color: 'var(--credit-text)' }
-                : m.result === 'lost'
-                  ? { background: 'color-mix(in srgb, var(--red) 14%, transparent)', color: 'var(--danger-text)' }
-                  : { background: 'var(--fill)', color: 'var(--muted)' }}
-            >
-              {m.result === 'won' ? 'W' : m.result === 'lost' ? 'L' : 'D'}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 /* ── Countdown Block for Hero ──
@@ -1254,6 +1188,23 @@ export default function MatchSchedule() {
     });
 
   const nextMatch = upcoming[0];
+
+  // Season record for the shared SeasonRecord component (also used by
+  // Stats). Recent form: the last five DECIDED results as outcomes, oldest
+  // first. `completed` arrives newest-first; no-result fixtures carry no
+  // form.
+  const seasonRecord = {
+    wins: completed.filter((m) => m.result === 'won').length,
+    losses: completed.filter((m) => m.result === 'lost').length,
+    draws: completed.filter((m) => m.result === 'draw').length,
+    noResult: completed.filter((m) => !m.result).length,
+    played: completed.length,
+    form: completed
+      .filter((m) => m.result)
+      .slice(0, 5)
+      .reverse()
+      .map((m): SeasonFormOutcome => (m.result === 'won' ? 'won' : m.result === 'lost' ? 'lost' : 'draw')),
+  };
   const restUpcoming = upcoming.slice(1);
   const monthGroups = groupByMonth(restUpcoming);
 
@@ -1552,7 +1503,7 @@ export default function MatchSchedule() {
 
       {/* Season record summary — visible on completed tab */}
       {activeTab === 'completed' && completed.length > 0 && (
-        <SeasonRecord completed={completed} showForm />
+        <SeasonRecord {...seasonRecord} showForm />
       )}
 
       {/* Next Match Hero — always visible when on upcoming tab */}
@@ -1569,7 +1520,7 @@ export default function MatchSchedule() {
       {/* Upcoming: action bar + season record */}
       {activeTab === 'upcoming' && upcoming.length > 0 && (
         <div className="flex flex-col gap-3 pt-1">
-          {completed.length > 0 && <SeasonRecord completed={completed} />}
+          {completed.length > 0 && <SeasonRecord {...seasonRecord} />}
           {/* Page-wide actions (every upcoming match), so they sit under the
               hero rather than inside it. Solid brand blue, the same as the
               page actions on Expenses, Sponsors and Umpiring. */}
