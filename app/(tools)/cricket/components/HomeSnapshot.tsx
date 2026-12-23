@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronRight } from 'lucide-react';
-import { Text, Skeleton } from '@/components/ui';
+import { ChevronRight, EllipsisVertical } from 'lucide-react';
+import { Text, Skeleton, ActionSheet, type CardMenuItem } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
@@ -20,6 +20,9 @@ import {
   type CricclubsMeta,
 } from './MatchSchedule';
 import { useSeasonEditable } from '../lib/use-season-editable';
+import { buildDutyMenuItems } from '../lib/duty-menu';
+import DutyAssignSheet from './DutyAssignSheet';
+import DutySwapSheet from './DutySwapSheet';
 import { computeMatchPerformers, type MatchPerformer } from '../lib/match-performers';
 import { buildMatchRecap } from '../lib/match-recap';
 import { myCricketPlayer } from '../lib/my-player';
@@ -49,7 +52,7 @@ import {
   type MatchRow,
   type RosterRow,
 } from '../league-stats/components/LeagueStatsView';
-import type { GalleryPost } from '@/types/cricket';
+import type { CricketUmpiringDuty, GalleryPost } from '@/types/cricket';
 
 /**
  * Home — the snapshot. The whole season at a glance: record, next match,
@@ -76,7 +79,15 @@ import type { GalleryPost } from '@/types/cricket';
  * opt-in prop (SeasonRecord animateNumbers, PoolFundHero animateOnView,
  * LeaderboardList animateValues) that only Home passes and that puts
  * its NumberTickers in replay mode, so Matches, Expenses and Stats
- * render statically exactly as before.
+ * render statically exactly as before. The hero's countdown joins in
+ * through animateCountdownOnView: its figures sweep on entry, then hand
+ * back to the live rolling tick.
+ *
+ * The Umpiring block is dressed as the action item it is — a tinted
+ * card with an accent bar and a "Duty" chip, not another plain stat
+ * card — and carries its own ⋮ menu (lib/duty-menu): the same items
+ * and gates UmpiringBoard offers for a duty, wired to the same store
+ * actions and the board's own assign/swap sheets.
  *
  * A block with nothing to show renders nothing at all — the ForYouStrip
  * rule. Home never shows an empty card.
@@ -571,6 +582,17 @@ export default function HomeSnapshot({
 
   const duties = useUmpiringStore((s) => s.duties);
   const loadDuties = useUmpiringStore((s) => s.loadDuties);
+  // The duty ⋮ menu's actions — the same store actions UmpiringBoard
+  // wires to the same items (lib/duty-menu holds the items and gates).
+  const claimDuty = useUmpiringStore((s) => s.claimDuty);
+  const releaseDuty = useUmpiringStore((s) => s.releaseDuty);
+  const markNoShow = useUmpiringStore((s) => s.markNoShow);
+  const clearAssignment = useUmpiringStore((s) => s.clearAssignment);
+  const deleteDuty = useUmpiringStore((s) => s.deleteDuty);
+  const undoSwap = useUmpiringStore((s) => s.undoSwap);
+  const [dutyMenuOpen, setDutyMenuOpen] = useState(false);
+  const [assignTarget, setAssignTarget] = useState<CricketUmpiringDuty | null>(null);
+  const [swapTarget, setSwapTarget] = useState<CricketUmpiringDuty | null>(null);
   useEffect(() => {
     if (selectedSeasonId) loadDuties(selectedSeasonId).catch(() => {});
   }, [selectedSeasonId, loadDuties]);
@@ -648,6 +670,7 @@ export default function HomeSnapshot({
                 onMenuOpen={matchMenu.setOpenMenu}
                 openMenuId={matchMenu.openMenu}
                 menuBtnRef={matchMenu.menuBtnRef}
+                animateCountdownOnView
               />
             </section>
           )}
@@ -683,53 +706,148 @@ export default function HomeSnapshot({
             const assignee = d.assigned_player_id
               ? players.find((p) => p.id === d.assigned_player_id)
               : undefined;
+            // The board's own gates (lib/duty-menu): claim needs a
+            // signed-in player on an editable season; admin mirrors
+            // the hero menu's isAdmin, which already includes it.
+            const dutyItems: CardMenuItem[] = buildDutyMenuItems(
+              d,
+              {
+                canClaim: myPlayerId !== null && seasonEditable,
+                isMine: d.assigned_player_id !== null && d.assigned_player_id === myPlayerId,
+                seasonEditable,
+                isAdmin,
+              },
+              {
+                onOpen: () => router.push('/cricket/umpiring'),
+                onClaim: () => void claimDuty(d.id),
+                onRelease: () => void releaseDuty(d.id),
+                onAssign: () => setAssignTarget(d),
+                onMarkNoShow: () => void markNoShow(d.id, user?.email ?? 'admin'),
+                onClearSlot: () => void clearAssignment(d.id),
+                onSwap: () => setSwapTarget(d),
+                onUndoSwap: () => void undoSwap(d.id),
+                onRemove: () => void deleteDuty(d.id, user?.email ?? 'admin'),
+              },
+            );
             return (
-              <Link
-                href="/cricket/umpiring"
-                className="block rounded-2xl px-4 py-3.5 transition-colors active:bg-[var(--hover-bg)]"
-                style={cardSurface}
-              >
-                {/* Stacked, not squeezed into one row: date/time, the
-                    full fixture (wraps rather than truncating mid-word),
-                    venue, then the assignee on its own separated row so
-                    the full name always fits. */}
-                <p className="text-[15px] font-bold tabular-nums text-[var(--text)]">
-                  {fmtDay(d.match_date)}
-                  {d.match_time ? ` · ${fmtTime(d.match_time)}` : ''}
-                </p>
-                <p className="mt-0.5 text-sm font-medium leading-snug text-[var(--text)]">
-                  {d.team_a} vs {d.team_b}
-                </p>
-                {d.venue && (
-                  <p className="mt-0.5 text-[13px] text-[var(--muted)]">{d.venue}</p>
-                )}
+              <>
+                {/* Dressed as the action item it is: a tinted surface
+                    and a cricket accent bar set it apart from the plain
+                    stat cards around it, and the "Duty" chip names what
+                    the block is asking of the team. The layout inside
+                    stays stacked — date/time, the full fixture (wraps
+                    rather than truncating mid-word), venue, then the
+                    assignee on its own separated row. */}
                 <div
-                  className="mt-3 flex items-center gap-2 pt-3"
-                  style={{ borderTop: '1px solid var(--border)' }}
+                  className="relative overflow-hidden rounded-2xl"
+                  style={{
+                    background: 'color-mix(in srgb, var(--cricket) 6%, var(--card))',
+                    boxShadow: 'var(--card-shadow)',
+                  }}
                 >
-                  {d.assigned_player_name ? (
-                    <>
-                      <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={32} />
-                      <span className="text-sm font-semibold text-[var(--text)]">
-                        {d.assigned_player_name}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span
-                        className="flex h-8 w-8 items-center justify-center rounded-full"
-                        style={{ background: 'color-mix(in srgb, var(--orange) 14%, transparent)', color: 'var(--orange-text)' }}
-                        aria-hidden
-                      >
-                        <UmpireIcon size={15} />
-                      </span>
-                      <span className="text-sm font-semibold" style={{ color: 'var(--orange-text)' }}>
-                        Needs an umpire
-                      </span>
-                    </>
-                  )}
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0 left-0 w-1"
+                    style={{ background: 'var(--cricket)' }}
+                  />
+                  <Link
+                    href="/cricket/umpiring"
+                    className="block py-3.5 pl-5 pr-12 transition-colors active:bg-[var(--hover-bg)]"
+                  >
+                    <span
+                      className="mb-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em]"
+                      style={{
+                        background: 'color-mix(in srgb, var(--cricket) 13%, transparent)',
+                        color: 'var(--cricket)',
+                      }}
+                    >
+                      <UmpireIcon size={11} />
+                      Duty
+                    </span>
+                    <p className="text-[15px] font-bold tabular-nums text-[var(--text)]">
+                      {fmtDay(d.match_date)}
+                      {d.match_time ? ` · ${fmtTime(d.match_time)}` : ''}
+                    </p>
+                    <p className="mt-0.5 text-sm font-medium leading-snug text-[var(--text)]">
+                      {d.team_a} vs {d.team_b}
+                    </p>
+                    {d.venue && (
+                      <p className="mt-0.5 text-[13px] text-[var(--muted)]">{d.venue}</p>
+                    )}
+                    <div
+                      className="mt-3 flex items-center gap-2 pt-3"
+                      style={{ borderTop: '1px solid var(--border)' }}
+                    >
+                      {d.assigned_player_name ? (
+                        <>
+                          <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={32} />
+                          <span className="text-sm font-semibold text-[var(--text)]">
+                            {d.assigned_player_name}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            className="flex h-8 w-8 items-center justify-center rounded-full"
+                            style={{ background: 'color-mix(in srgb, var(--orange) 14%, transparent)', color: 'var(--orange-text)' }}
+                            aria-hidden
+                          >
+                            <UmpireIcon size={15} />
+                          </span>
+                          <span className="text-sm font-semibold" style={{ color: 'var(--orange-text)' }}>
+                            Needs an umpire
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label="Duty actions"
+                    onClick={() => setDutyMenuOpen(true)}
+                    className="absolute right-1.5 top-1.5 z-20 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] transition-colors active:bg-[var(--hover-bg)]"
+                  >
+                    <EllipsisVertical size={16} />
+                  </button>
                 </div>
-              </Link>
+
+                {/* The duty ⋮ sheet — the match menu's ActionSheet
+                    pattern, the board's items (lib/duty-menu). */}
+                <ActionSheet
+                  open={dutyMenuOpen}
+                  onOpenChange={(o) => { if (!o) setDutyMenuOpen(false); }}
+                  title="Duty actions"
+                  heading={`${d.team_a.replace(/^MTCA\s+/i, '')} vs ${d.team_b.replace(/^MTCA\s+/i, '')}`}
+                  detail={[fmtDay(d.match_date), d.match_time ? fmtTime(d.match_time) : null, d.venue]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  leading={d.assigned_player_name ? (
+                    <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={40} />
+                  ) : undefined}
+                  items={dutyItems}
+                />
+
+                {/* The board's own assign/swap sheets, admin-gated
+                    exactly as UmpiringBoard renders them. */}
+                {isAdmin && (
+                  <>
+                    <DutySwapSheet
+                      duty={swapTarget}
+                      candidates={duties.filter(
+                        (x) => x.deleted_at === null && (x.status === 'open' || x.status === 'claimed'),
+                      )}
+                      adminName={user?.email ?? 'admin'}
+                      onClose={() => setSwapTarget(null)}
+                    />
+                    <DutyAssignSheet
+                      duty={assignTarget}
+                      players={players}
+                      adminName={user?.email ?? 'admin'}
+                      onClose={() => setAssignTarget(null)}
+                    />
+                  </>
+                )}
+              </>
             );
           })()}
         </section>

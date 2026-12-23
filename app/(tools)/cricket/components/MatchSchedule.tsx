@@ -7,6 +7,7 @@ import { useCricketStore } from '@/stores/cricket-store';
 import { todayPT } from '@/stores/umpiring-store';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import { EmptyState, Text, ActionSheet, Button, Badge, Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, DialogFooter, SlideToConfirm, RollingNumber } from '@/components/ui';
+import { NumberTicker } from '@/components/ui/number-ticker';
 import { EllipsisVertical, Pencil, Trash2, ArchiveRestore, MapPin, Clock, Calendar, CalendarPlus, Share, ExternalLink, Plus, Copy, Trophy, ChevronDown } from 'lucide-react';
 import { MdSportsCricket, MdScoreboard } from 'react-icons/md';
 import UmpireIcon from '@/components/icons/UmpireIcon';
@@ -480,17 +481,76 @@ export function partitionScheduleMatches(
   return { upcoming, completed };
 }
 
+/* ── Entry sweep for the hero countdown (Home opt-in) ──
+ * Watches one block and reports a fresh sweep key every time it scrolls
+ * into view — down into view or back up into view, same rule as the
+ * NumberTicker replay mode the other Home figures use. The observer
+ * stays connected; leaving the viewport rearms it. Disabled (and under
+ * prefers-reduced-motion) it never fires, and the block renders exactly
+ * as it always has. */
+function useEntrySweep(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inViewRef = useRef(false);
+  const [sweepKey, setSweepKey] = useState(0);
+
+  useEffect(() => {
+    if (!enabled || !ref.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = ref.current;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            if (inViewRef.current) continue;
+            inViewRef.current = true;
+            setSweepKey((k) => k + 1);
+          } else if (inViewRef.current) {
+            inViewRef.current = false;
+          }
+        }
+      },
+      { rootMargin: '0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [enabled]);
+
+  return { ref, sweepKey };
+}
+
 /* ── Countdown Block for Hero ──
  * The digits ROLL to the new value when the minute ticks (RollingNumber —
  * the same scoreboard roll the finances figures use), rather than swapping.
  * It rolls from the previous value, never from zero, so it never shows a
  * wrong number on the way. The roll is a CSS transition on the motion
- * tokens, which go to 0ms under prefers-reduced-motion. */
-function CountdownBlock({ label, value }: { label: string; value: number }) {
+ * tokens, which go to 0ms under prefers-reduced-motion.
+ *
+ * With `animateOnView` (Home only), each entry into the viewport first
+ * plays a short count-up sweep (NumberTicker, the same component the
+ * other Home figures animate with) and then hands the figure back to
+ * RollingNumber, so the live minute tick keeps its roll and is never
+ * fought by a second animation. */
+function CountdownBlock({ label, value, animateOnView = false }: {
+  label: string;
+  value: number;
+  animateOnView?: boolean;
+}) {
+  const { ref, sweepKey } = useEntrySweep(animateOnView);
+  const [sweeping, setSweeping] = useState(false);
+
+  useEffect(() => {
+    if (!animateOnView || sweepKey === 0) return;
+    setSweeping(true);
+    const t = setTimeout(() => setSweeping(false), 700);
+    return () => clearTimeout(t);
+  }, [animateOnView, sweepKey]);
+
   return (
-    <div className="flex flex-col items-start">
+    <div ref={animateOnView ? ref : undefined} className="flex flex-col items-start">
       <span className="text-[34px] font-semibold leading-none tabular-nums tracking-tight text-[var(--text)]">
-        <RollingNumber value={String(value)} />
+        {animateOnView && sweeping
+          ? <NumberTicker key={sweepKey} value={value} duration={650} />
+          : <RollingNumber value={String(value)} />}
       </span>
       <Text size="2xs" weight="medium" color="muted" className="mt-1.5">{label}</Text>
     </div>
@@ -501,12 +561,15 @@ function CountdownBlock({ label, value }: { label: string; value: number }) {
    A plain card, like every other card on the page. It leads by type size —
    the countdown is the biggest thing on screen — not by a coloured slab.
    Blue in this app means "tap to do something", and nothing here is that. */
-export function NextMatchHero({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef }: {
+export function NextMatchHero({ match, isAdmin, onMenuOpen, openMenuId, menuBtnRef, animateCountdownOnView = false }: {
   match: Match;
   isAdmin: boolean;
   onMenuOpen: (id: string | null) => void;
   openMenuId: string | null;
   menuBtnRef: React.RefObject<HTMLButtonElement | null>;
+  /** Home opt-in: the countdown figures sweep in on every scroll into
+   *  view. Matches leaves it off and keeps the plain rolling digits. */
+  animateCountdownOnView?: boolean;
 }) {
   const { dayName, dayNum, month } = parseDateParts(match.match_date);
 
@@ -555,9 +618,9 @@ export function NextMatchHero({ match, isAdmin, onMenuOpen, openMenuId, menuBtnR
             <span className="text-[28px] font-semibold leading-none tracking-tight text-[var(--text)]">Date TBD</span>
           ) : (
             <div className="flex items-start gap-6">
-              {freshCountdown.days > 0 && <CountdownBlock label="Days" value={freshCountdown.days} />}
-              <CountdownBlock label="Hours" value={freshCountdown.hours} />
-              <CountdownBlock label="Mins" value={freshCountdown.mins} />
+              {freshCountdown.days > 0 && <CountdownBlock label="Days" value={freshCountdown.days} animateOnView={animateCountdownOnView} />}
+              <CountdownBlock label="Hours" value={freshCountdown.hours} animateOnView={animateCountdownOnView} />
+              <CountdownBlock label="Mins" value={freshCountdown.mins} animateOnView={animateCountdownOnView} />
             </div>
           )}
         </div>
