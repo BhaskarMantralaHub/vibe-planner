@@ -386,3 +386,56 @@ export function computeTopPerformers(
 
   return cards.filter((c): c is TopPerformerCard => !!c);
 }
+
+/* ── Season W-L outcomes ─────────────────────────────────────────────────
+ * The season record (won / lost / played / form / streak) from synced
+ * match rows. A row with no winner is a washed-out fixture that gets
+ * rescheduled — not a result — so it counts neither as played nor as a
+ * no-result: the record covers decided matches only (same as the record
+ * on the Matches page). */
+export type SeasonOutcome = 'won' | 'lost' | 'draw';
+export type SeasonOutcomes = {
+  total: number;
+  won: number;
+  lost: number;
+  undecided: number;
+  formDescending: SeasonOutcome[];
+  streak: { type: SeasonOutcome; count: number } | null;
+};
+
+export function computeSeasonOutcomes(
+  matches: Pick<MatchRow, 'match_date' | 'winner_team'>[],
+  cricclubsTeamName: string,
+): SeasonOutcomes {
+  const myKeyword = (cricclubsTeamName.match(/sunrisers.*/i)?.[0] ?? cricclubsTeamName).toLowerCase();
+  const outcomes: { date: string; outcome: SeasonOutcome | 'pending' }[] = matches.map((m) => {
+    if (!m.winner_team) return { date: m.match_date ?? '', outcome: 'pending' };
+    const won = m.winner_team.toLowerCase().includes(myKeyword);
+    return { date: m.match_date ?? '', outcome: won ? 'won' : 'lost' };
+  });
+
+  const won = outcomes.filter((o) => o.outcome === 'won').length;
+  const lost = outcomes.filter((o) => o.outcome === 'lost').length;
+  const total = outcomes.filter((o) => o.outcome !== 'pending').length;
+  const undecided = total - won - lost;
+
+  // Form is most-recent-first, decided matches only.
+  const formDescending = outcomes
+    .filter((o) => o.outcome !== 'pending')
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((o) => o.outcome as SeasonOutcome);
+
+  // Streak: how many in a row of the most-recent outcome.
+  let streak: { type: SeasonOutcome; count: number } | null = null;
+  if (formDescending.length > 0) {
+    const first = formDescending[0]!;
+    let count = 1;
+    for (let i = 1; i < formDescending.length; i++) {
+      if (formDescending[i] === first) count += 1;
+      else break;
+    }
+    if (count >= 2) streak = { type: first, count };
+  }
+
+  return { total, won, lost, undecided, formDescending, streak };
+}

@@ -33,6 +33,7 @@ import {
 import {
   computeBestBowlingFigures,
   computeMatchesPlayed,
+  computeSeasonOutcomes,
   extractRunOutFielders,
   compareBattingRows,
   compareBowlingRows,
@@ -673,41 +674,13 @@ export default function LeagueStatsView() {
     return m;
   }, [runoutEvents]);
 
-  // Derived: W-L summary + recent form + current streak.
-  const seasonOutcomes = useMemo(() => {
-    const myKeyword = (cricclubsTeamName.match(/sunrisers.*/i)?.[0] ?? cricclubsTeamName).toLowerCase();
-    type Outcome = 'won' | 'lost' | 'draw';
-    const outcomes: { date: string; outcome: Outcome | 'pending' }[] = matches.map((m) => {
-      if (!m.winner_team) return { date: m.match_date ?? '', outcome: 'pending' };
-      const won = m.winner_team.toLowerCase().includes(myKeyword);
-      return { date: m.match_date ?? '', outcome: won ? 'won' : 'lost' };
-    });
-
-    const total = matches.length;
-    const won = outcomes.filter((o) => o.outcome === 'won').length;
-    const lost = outcomes.filter((o) => o.outcome === 'lost').length;
-    const undecided = total - won - lost;
-
-    // Form is most-recent-first, decided matches only.
-    const formDescending = outcomes
-      .filter((o) => o.outcome !== 'pending')
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .map((o) => o.outcome as Outcome);
-
-    // Streak: how many in a row of the most-recent outcome.
-    let streak: { type: Outcome; count: number } | null = null;
-    if (formDescending.length > 0) {
-      const first = formDescending[0]!;
-      let count = 1;
-      for (let i = 1; i < formDescending.length; i++) {
-        if (formDescending[i] === first) count += 1;
-        else break;
-      }
-      if (count >= 2) streak = { type: first, count };
-    }
-
-    return { total, won, lost, undecided, formDescending, streak };
-  }, [matches, cricclubsTeamName]);
+  // Derived: W-L summary + recent form + current streak. Decided matches
+  // only — a no-winner row is a washed-out, rescheduled fixture, not a
+  // result (see computeSeasonOutcomes).
+  const seasonOutcomes = useMemo(
+    () => computeSeasonOutcomes(matches, cricclubsTeamName),
+    [matches, cricclubsTeamName],
+  );
   const summary = seasonOutcomes;
 
   // Best bowling figures per player ("4/18" display strings). Used in the
