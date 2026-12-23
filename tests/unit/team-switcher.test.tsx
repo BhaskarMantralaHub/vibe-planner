@@ -41,6 +41,25 @@ describe('TeamSwitcher header', () => {
     expect(screen.queryByText('Sunrisers Manteca')).toBeNull();
   });
 
+  it('makes the title a Home link for a signed-in single-team viewer', () => {
+    Object.assign(mockAuthState, { user: { id: 'u1' }, userTeams: [OTHER_TEAM], currentTeamId: 't2' });
+
+    render(<TeamSwitcher />);
+
+    // The wordmark navigates to the Home snapshot via the dashboard's
+    // ?view= mechanism — the title is the app's home button.
+    const link = screen.getByRole('link', { name: /go to Home/i });
+    expect(link.getAttribute('href')).toBe('/cricket?view=home');
+    expect(link.textContent).toContain('Lodi Lions');
+  });
+
+  it('keeps the title a plain label when signed out', () => {
+    render(<TeamSwitcher />);
+
+    // No home to go to before sign-in, so no link wraps the wordmark.
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('does not flash Sunrisers Manteca while a signed-in person’s teams load', () => {
     // Signed in, but teams not loaded yet
     Object.assign(mockAuthState, { user: { id: 'u1' }, userTeams: [] });

@@ -15,14 +15,15 @@ import {
   NextMatchHero,
   CompletedMatchCard,
   partitionScheduleMatches,
+  useMatchMenu,
   type Match,
   type CricclubsMeta,
 } from './MatchSchedule';
+import { useSeasonEditable } from '../lib/use-season-editable';
 import { computeMatchPerformers, type MatchPerformer } from '../lib/match-performers';
 import { buildMatchRecap } from '../lib/match-recap';
 import { myCricketPlayer } from '../lib/my-player';
 import { PoolFundHero } from './ExpenseList';
-import CategoryDonut from './CategoryDonut';
 import GalleryPostCard from './GalleryPost';
 import PlayerAvatar from '../league-stats/components/PlayerAvatar';
 import LeaderboardList, { type LeaderboardEntry } from '../league-stats/components/LeaderboardList';
@@ -65,9 +66,17 @@ import type { GalleryPost } from '@/types/cricket';
  * computeCatches + the shared comparators for the leaders, and the
  * dashboard's computeSeasonPool figures for Money (passed in as props),
  * which the block renders through the Expenses page's own PoolFundHero
- * + CategoryDonut rather than a snapshot-only summary. The Latest
+ * rather than a snapshot-only summary. The Latest
  * Moment is the Moments feed's real GalleryPostCard, not a lookalike.
  * Nothing here re-derives a number its own way.
+ *
+ * The Next match hero carries the Matches page's ⋮ menu (useMatchMenu,
+ * shared — same items and actions), and the headline figures count up
+ * every time they scroll into view: each shared component takes an
+ * opt-in prop (SeasonRecord animateNumbers, PoolFundHero animateOnView,
+ * LeaderboardList animateValues) that only Home passes and that puts
+ * its NumberTickers in replay mode, so Matches, Expenses and Stats
+ * render statically exactly as before.
  *
  * A block with nothing to show renders nothing at all — the ForYouStrip
  * rule. Home never shows an empty card.
@@ -246,7 +255,7 @@ function useHomeMatches() {
     return cricclubsLookup.get(key);
   };
 
-  return { matches, ready, metaFor, performersByMatchId };
+  return { matches, setMatches, ready, metaFor, performersByMatchId };
 }
 
 /* ══ Season leaders data ═════════════════════════════════════════════
@@ -544,13 +553,20 @@ export default function HomeSnapshot({
   onNavigateView?: (view: 'fees' | 'sponsors' | 'expenses') => void;
 }) {
   const router = useRouter();
-  const { user } = useAuthStore();
+  const { user, isTeamAdmin } = useAuthStore();
+  const seasonEditable = useSeasonEditable();
+  // Write access, derived exactly as MatchSchedule derives it: team
+  // admin AND a current season. Gates the Next match hero's ⋮ menu.
+  const isAdmin = isTeamAdmin() && seasonEditable;
   const selectedSeasonId = useCricketStore((s) => s.selectedSeasonId);
   const players = useCricketStore((s) => s.players);
-  const expenses = useCricketStore((s) => s.expenses);
   const gallery = useCricketStore((s) => s.gallery);
 
-  const { matches, ready: matchesReady, metaFor, performersByMatchId } = useHomeMatches();
+  const { matches, setMatches, ready: matchesReady, metaFor, performersByMatchId } = useHomeMatches();
+  // The Next match hero's ⋮ menu — the SAME useMatchMenu machinery the
+  // Matches page drives (same items, same actions), fed Home's own
+  // matches list so an edit or delete here updates the snapshot in place.
+  const matchMenu = useMatchMenu({ matches, setMatches });
   const { ready: leadersReady, groups, awardsByPlayer } = useHomeLeaders();
 
   const duties = useUmpiringStore((s) => s.duties);
@@ -573,7 +589,7 @@ export default function HomeSnapshot({
     : undefined;
 
   const todayDuty = todayPT();
-  // One duty on Home — the next one. The block is a snapshot row, not a
+  // One duty on Home — the next one. The block is a snapshot card, not a
   // list; the full board is one tap away.
   const nextDuty = duties
     .filter((d) => d.season_id === selectedSeasonId && isLiveDuty(d) && d.match_date >= todayDuty)
@@ -592,7 +608,6 @@ export default function HomeSnapshot({
   const isLow = poolBalance < 0;
   const perPerson = activePlayerCount > 0 ? Math.ceil(Math.abs(poolBalance) / activePlayerCount) : 0;
   const totalCollected = carriedForward + totalFees + totalSponsorship;
-  const hasSeasonExpenses = expenses.some((e) => e.season_id === selectedSeasonId && !e.deleted_at);
 
   const latestPost = useMemo(() => {
     const posts = gallery
@@ -610,7 +625,7 @@ export default function HomeSnapshot({
           greeting exactly as the mockup has it. Renders nothing until
           the season has a completed match. */}
       {matchesReady
-        ? <SeasonRecord {...record} showForm />
+        ? <SeasonRecord {...record} showForm animateNumbers />
         : (
           <div className="space-y-2 px-0.5 pt-1" aria-hidden="true">
             <Skeleton className="h-4 w-56" />
@@ -629,10 +644,10 @@ export default function HomeSnapshot({
               <SectionHead title="Next match" href="/cricket/schedule" linkLabel="Matches" />
               <NextMatchHero
                 match={nextMatch}
-                isAdmin={false}
-                onMenuOpen={noopMenu}
-                openMenuId={null}
-                menuBtnRef={menuBtnRef}
+                isAdmin={isAdmin}
+                onMenuOpen={matchMenu.setOpenMenu}
+                openMenuId={matchMenu.openMenu}
+                menuBtnRef={matchMenu.menuBtnRef}
               />
             </section>
           )}
@@ -671,42 +686,49 @@ export default function HomeSnapshot({
             return (
               <Link
                 href="/cricket/umpiring"
-                className="flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-colors active:bg-[var(--hover-bg)]"
+                className="block rounded-2xl px-4 py-3.5 transition-colors active:bg-[var(--hover-bg)]"
                 style={cardSurface}
               >
-                <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-bold tabular-nums text-[var(--text)]">
-                    {fmtDay(d.match_date)}
-                    {d.match_time ? ` · ${fmtTime(d.match_time)}` : ''}
-                  </p>
-                  <p className="mt-0.5 truncate text-sm font-medium leading-snug text-[var(--text)]">
-                    {d.team_a} vs {d.team_b}
-                  </p>
-                  {d.venue && (
-                    <p className="mt-0.5 truncate text-[13px] text-[var(--muted)]">{d.venue}</p>
+                {/* Stacked, not squeezed into one row: date/time, the
+                    full fixture (wraps rather than truncating mid-word),
+                    venue, then the assignee on its own separated row so
+                    the full name always fits. */}
+                <p className="text-[15px] font-bold tabular-nums text-[var(--text)]">
+                  {fmtDay(d.match_date)}
+                  {d.match_time ? ` · ${fmtTime(d.match_time)}` : ''}
+                </p>
+                <p className="mt-0.5 text-sm font-medium leading-snug text-[var(--text)]">
+                  {d.team_a} vs {d.team_b}
+                </p>
+                {d.venue && (
+                  <p className="mt-0.5 text-[13px] text-[var(--muted)]">{d.venue}</p>
+                )}
+                <div
+                  className="mt-3 flex items-center gap-2 pt-3"
+                  style={{ borderTop: '1px solid var(--border)' }}
+                >
+                  {d.assigned_player_name ? (
+                    <>
+                      <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={32} />
+                      <span className="text-sm font-semibold text-[var(--text)]">
+                        {d.assigned_player_name}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        className="flex h-8 w-8 items-center justify-center rounded-full"
+                        style={{ background: 'color-mix(in srgb, var(--orange) 14%, transparent)', color: 'var(--orange-text)' }}
+                        aria-hidden
+                      >
+                        <UmpireIcon size={15} />
+                      </span>
+                      <span className="text-sm font-semibold" style={{ color: 'var(--orange-text)' }}>
+                        Needs an umpire
+                      </span>
+                    </>
                   )}
                 </div>
-                {d.assigned_player_name ? (
-                  <span className="flex flex-shrink-0 items-center gap-2">
-                    <PlayerAvatar name={d.assigned_player_name} photoUrl={assignee?.photo_url} size={32} />
-                    <span className="max-w-28 truncate text-sm font-semibold text-[var(--text)]">
-                      {d.assigned_player_name}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="flex flex-shrink-0 items-center gap-2">
-                    <span
-                      className="flex h-8 w-8 items-center justify-center rounded-full"
-                      style={{ background: 'color-mix(in srgb, var(--orange) 14%, transparent)', color: 'var(--orange-text)' }}
-                      aria-hidden
-                    >
-                      <UmpireIcon size={15} />
-                    </span>
-                    <span className="text-sm font-semibold" style={{ color: 'var(--orange-text)' }}>
-                      Needs an umpire
-                    </span>
-                  </span>
-                )}
               </Link>
             );
           })()}
@@ -735,6 +757,7 @@ export default function HomeSnapshot({
                   myPlayerId={myPlayerId}
                   onPlayerTap={() => router.push('/cricket/league-stats')}
                   emphasizeLeader
+                  animateValues
                 />
               </div>
             ))}
@@ -742,36 +765,32 @@ export default function HomeSnapshot({
         </section>
       )}
 
-      {(totalCollected > 0 || hasSeasonExpenses) && (
+      {totalCollected > 0 && (
         <section aria-label="Money">
           <SectionHead title="Money" href="/cricket?view=expenses" linkLabel="Finances" />
-          {/* The Expenses page's own components, not a snapshot summary:
+          {/* The Expenses page's own hero, not a snapshot summary:
               PoolFundHero (the pool position, gated on the pool having
-              held anything, exactly as ExpenseList gates it) and the
-              CategoryDonut under it when the season has spending to
-              break down. Parity is the point — the figures and their
-              presentation cannot drift from Finances. */}
-          <div className="space-y-3">
-            {totalCollected > 0 && (
-              <PoolFundHero
-                totalFees={totalFees}
-                totalSponsorship={totalSponsorship}
-                totalSpent={totalSpent}
-                poolBalance={poolBalance}
-                isLow={isLow}
-                perPerson={perPerson}
-                hasPlayers={activePlayerCount > 0}
-                carriedForward={carriedForward}
-                onNavigate={(view) => onNavigateView?.(view)}
-                // The hero's list-jump callback: on Expenses it scrolls
-                // to the list; from Home it opens the Expenses view,
-                // which is where the list (and the carried entry) live.
-                onJumpToList={() => onNavigateView?.('expenses')}
-                onExpensesView={false}
-              />
-            )}
-            {hasSeasonExpenses && <CategoryDonut />}
-          </div>
+              held anything, exactly as ExpenseList gates it). Parity is
+              the point — the figures and their presentation cannot drift
+              from Finances. The CategoryDonut is not rendered here —
+              the owner asked for the hero alone on Home. */}
+          <PoolFundHero
+            totalFees={totalFees}
+            totalSponsorship={totalSponsorship}
+            totalSpent={totalSpent}
+            poolBalance={poolBalance}
+            isLow={isLow}
+            perPerson={perPerson}
+            hasPlayers={activePlayerCount > 0}
+            carriedForward={carriedForward}
+            onNavigate={(view) => onNavigateView?.(view)}
+            // The hero's list-jump callback: on Expenses it scrolls
+            // to the list; from Home it opens the Expenses view,
+            // which is where the list (and the carried entry) live.
+            onJumpToList={() => onNavigateView?.('expenses')}
+            onExpensesView={false}
+            animateOnView
+          />
         </section>
       )}
 
@@ -781,6 +800,9 @@ export default function HomeSnapshot({
           <LatestMoment post={latestPost} />
         </section>
       )}
+
+      {/* The Next match hero's ⋮ sheet, forms and delete dialogs */}
+      {matchMenu.overlays}
     </div>
   );
 }

@@ -968,6 +968,315 @@ function localSaveMatches(matches: Match[]) {
 }
 
 /* ── Main Component ── */
+/* ── Match ⋮ menu — the shared machinery behind every match card's
+ *    three-dot menu: the ActionSheet, the edit/result forms and the
+ *    delete dialogs, plus the handlers they fire. MatchSchedule drives
+ *    it for all its cards, and Home drives it for its Next match hero —
+ *    one implementation, so the menu (items, actions, placement) can
+ *    never differ between the two places. The caller owns the matches
+ *    list; the hook mutates it through setMatches exactly as the
+ *    schedule screen always has. The two callbacks are the schedule
+ *    screen's tab switches after an add / a recorded result; Home has
+ *    no tabs and passes neither. ── */
+export function useMatchMenu({ matches, setMatches, onMatchAdded, onResultRecorded }: {
+  matches: Match[];
+  setMatches: React.Dispatch<React.SetStateAction<Match[]>>;
+  onMatchAdded?: () => void;
+  onResultRecorded?: () => void;
+}) {
+  const { currentTeamId } = useAuthStore();
+  const { selectedSeasonId } = useCricketStore();
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [editingMatch, setEditingMatch] = useState<Match | null>(null);
+  const [deletingMatch, setDeletingMatch] = useState<{ id: string; opponent: string } | null>(null);
+  const [permanentDeleting, setPermanentDeleting] = useState<{ id: string; opponent: string } | null>(null);
+  const [recordingMatch, setRecordingMatch] = useState<Match | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+
+  const handleAdd = async (data: Omit<Match, 'id' | 'status'>, keepOpen?: boolean) => {
+    if (isCloudMode() && !selectedSeasonId) {
+      toast.error('No season selected');
+      return;
+    }
+    if (isCloudMode() && selectedSeasonId) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+
+      const { data: row, error } = await supabase
+        .from('cricket_schedule_matches')
+        .insert({ season_id: selectedSeasonId, ...data, status: 'upcoming', team_id: currentTeamId })
+        .select()
+        .single();
+
+      if (error) {
+        toast.error('Failed to save match');
+        console.error('[schedule] insert error:', error);
+        return;
+      }
+      setMatches((prev) => [...prev, row as Match]);
+    } else {
+      const newMatch: Match = { ...data, id: Date.now().toString(), status: 'upcoming', deleted_at: null };
+      setMatches((prev) => {
+        const next = [...prev, newMatch];
+        localSaveMatches(next);
+        return next;
+      });
+    }
+
+    if (!keepOpen) {
+      setShowForm(false);
+      onMatchAdded?.();
+    }
+    toast.success(`Match vs ${data.opponent} scheduled`);
+  };
+
+  const handleEdit = async (data: Omit<Match, 'id' | 'status'>) => {
+    if (!editingMatch) return;
+
+    if (isCloudMode()) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { error } = await supabase
+        .from('cricket_schedule_matches')
+        .update(data)
+        .eq('id', editingMatch.id);
+      if (error) { toast.error('Failed to update'); return; }
+    }
+
+    setMatches((prev) => {
+      const next = prev.map((m) => m.id === editingMatch.id ? { ...m, ...data } : m);
+      if (!isCloudMode()) localSaveMatches(next);
+      return next;
+    });
+    setEditingMatch(null);
+    setShowForm(false);
+    toast.success('Match updated');
+  };
+
+  const handleDelete = async (id: string) => {
+    const now = new Date().toISOString();
+    if (isCloudMode()) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { error } = await supabase
+        .from('cricket_schedule_matches')
+        .update({ deleted_at: now })
+        .eq('id', id);
+      if (error) { toast.error('Failed to delete'); return; }
+    }
+
+    setMatches((prev) => {
+      const next = prev.map((m) => m.id === id ? { ...m, deleted_at: now } : m);
+      if (!isCloudMode()) localSaveMatches(next);
+      return next;
+    });
+    setDeletingMatch(null);
+    toast.success('Match moved to trash');
+  };
+
+  const handleRestore = async (id: string) => {
+    if (isCloudMode()) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { error } = await supabase
+        .from('cricket_schedule_matches')
+        .update({ deleted_at: null })
+        .eq('id', id);
+      if (error) { toast.error('Failed to restore'); return; }
+    }
+
+    setMatches((prev) => {
+      const next = prev.map((m) => m.id === id ? { ...m, deleted_at: null } : m);
+      if (!isCloudMode()) localSaveMatches(next);
+      return next;
+    });
+    toast.success('Match restored');
+  };
+
+  const handlePermanentDelete = async (id: string) => {
+    if (isCloudMode()) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { error } = await supabase
+        .from('cricket_schedule_matches')
+        .delete()
+        .eq('id', id);
+      if (error) { toast.error('Failed to delete permanently'); return; }
+    }
+
+    setMatches((prev) => {
+      const next = prev.filter((m) => m.id !== id);
+      if (!isCloudMode()) localSaveMatches(next);
+      return next;
+    });
+    setPermanentDeleting(null);
+    toast.success('Match permanently deleted');
+  };
+
+  const handleRecordResult = async (matchId: string, data: { result: 'won' | 'lost' | 'draw' }) => {
+    const updates = { ...data, status: 'completed' as const };
+
+    if (isCloudMode()) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { error } = await supabase
+        .from('cricket_schedule_matches')
+        .update(updates)
+        .eq('id', matchId);
+      if (error) { toast.error('Failed to save result'); return; }
+    }
+
+    setMatches((prev) => {
+      const next = prev.map((m) => m.id === matchId ? { ...m, ...updates } : m);
+      if (!isCloudMode()) localSaveMatches(next);
+      return next;
+    });
+    setRecordingMatch(null);
+    onResultRecorded?.();
+    toast.success('Result recorded');
+  };
+
+  /* ── CardMenu items builder ── */
+  const getMenuItems = (matchId: string) => {
+    const m = matches.find((m) => m.id === matchId);
+    if (!m) return [];
+    const isDeleted = !!m.deleted_at;
+
+    if (isDeleted) {
+      return [
+        { label: 'Restore', icon: <ArchiveRestore size={15} />, color: 'var(--cricket)', onClick: () => handleRestore(m.id) },
+        { label: 'Delete Forever', icon: <Trash2 size={15} />, color: 'var(--red)', onClick: () => setPermanentDeleting({ id: m.id, opponent: m.opponent }), dividerBefore: true },
+      ];
+    }
+
+    // Record Result is only offered for practice matches. League match
+    // results sync from cricclubs (via the iOS Shortcut + Edge Function),
+    // and a manual override would create divergence — see the RICM
+    // incident (2026-05-18) where date+result drift made the schedule
+    // disagree with cricclubs truth.
+    const isPractice = m.match_type === 'practice';
+    // Add to Calendar only makes sense for matches that haven't happened yet —
+    // a past match has nothing to remind the user about.
+    const isUpcoming = m.status === 'upcoming';
+    return [
+      ...(isUpcoming ? [{ label: 'Add to Calendar', icon: <Calendar size={15} />, color: 'var(--text)', onClick: () => addToCalendar(m) }] : []),
+      ...(isUpcoming ? [{
+        label: 'Copy poll text',
+        icon: <Copy size={15} />,
+        color: 'var(--text)',
+        onClick: () => {
+          navigator.clipboard?.writeText(buildSquadPollText(m))
+            .then(() => toast.success('Poll text copied'))
+            .catch(() => toast.error('Could not copy'));
+        },
+      }] : []),
+      ...(isUpcoming ? [{
+        label: 'Copy reminder text',
+        icon: <Copy size={15} />,
+        color: 'var(--text)',
+        onClick: () => {
+          navigator.clipboard?.writeText(buildMatchReminderText(m, { today: todayPT() }))
+            .then(() => toast.success('Reminder copied'))
+            .catch(() => toast.error('Could not copy'));
+        },
+      }] : []),
+      ...(isPractice ? [{ label: 'Record Result', icon: <MdScoreboard size={15} />, color: 'var(--cricket)', onClick: () => setRecordingMatch(m) }] : []),
+      { label: 'Edit', icon: <Pencil size={15} />, color: 'var(--text)', onClick: () => { setEditingMatch(m); setShowForm(true); } },
+      { label: 'Delete', icon: <Trash2 size={15} />, color: 'var(--red)', onClick: () => setDeletingMatch({ id: m.id, opponent: m.opponent }), dividerBefore: true },
+    ];
+  };
+
+  const overlays = (
+    <>
+      {/* Match context menu — shared bottom-sheet ActionSheet, same items */}
+      <ActionSheet
+        open={openMenu !== null}
+        onOpenChange={(o) => { if (!o) setOpenMenu(null); }}
+        title="Match actions"
+        {...(() => {
+          const m = openMenu ? matches.find((x) => x.id === openMenu) : undefined;
+          if (!m) return {};
+          const result = m.result === 'won' ? 'Won' : m.result === 'lost' ? 'Lost' : m.result === 'draw' ? 'Draw' : null;
+          return {
+            heading: `vs ${m.opponent.replace(/^MTCA\s+/i, '')}`,
+            detail: [formatMatchDate(m.match_date), result, m.venue || null].filter(Boolean).join(' · '),
+          };
+        })()}
+        items={openMenu ? getMenuItems(openMenu) : []}
+      />
+
+      {/* Soft-delete confirmation dialog */}
+      <Dialog open={!!deletingMatch} onOpenChange={(open) => { if (!open) setDeletingMatch(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Match?</DialogTitle>
+            <DialogDescription>
+              Match vs {deletingMatch?.opponent} will be moved to Recently Deleted. You can restore it later.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setDeletingMatch(null)}>Cancel</Button>
+            <Button variant="danger" onClick={() => { if (deletingMatch) handleDelete(deletingMatch.id); }}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Permanent delete confirmation dialog — the one irreversible action
+          in this screen, so a tap is not enough: confirming takes a full
+          slide (SlideToConfirm). The soft delete above stays a plain tap
+          because it is restorable. */}
+      <Dialog open={!!permanentDeleting} onOpenChange={(open) => { if (!open) setPermanentDeleting(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Permanently Delete?</DialogTitle>
+            <DialogDescription>
+              Match vs {permanentDeleting?.opponent} will be permanently removed. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="items-center">
+            <Button variant="secondary" onClick={() => setPermanentDeleting(null)}>Cancel</Button>
+            <div className="min-w-0 flex-1">
+              {permanentDeleting && (
+                <SlideToConfirm
+                  key={permanentDeleting.id}
+                  label="Slide to delete forever"
+                  onConfirm={() => handlePermanentDelete(permanentDeleting.id)}
+                />
+              )}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Match Form Drawer */}
+      <MatchForm
+        open={showForm}
+        onClose={() => { setShowForm(false); setEditingMatch(null); }}
+        onSubmit={editingMatch ? handleEdit : handleAdd}
+        initialData={editingMatch || undefined}
+      />
+
+      {/* Result Form Drawer */}
+      <ResultForm
+        open={!!recordingMatch}
+        match={recordingMatch}
+        onClose={() => setRecordingMatch(null)}
+        onSubmit={handleRecordResult}
+      />
+    </>
+  );
+
+  return {
+    openMenu,
+    setOpenMenu,
+    menuBtnRef,
+    /** Open the match form blank — the schedule screen's Add-match FAB. */
+    openAddForm: () => { setEditingMatch(null); setShowForm(true); },
+    overlays,
+  };
+}
+
 export default function MatchSchedule() {
   const {  currentTeamId, userTeams, isTeamAdmin } = useAuthStore();
   const seasonEditable = useSeasonEditable();
@@ -1027,15 +1336,17 @@ export default function MatchSchedule() {
       window.removeEventListener('popstate', sync);
     };
   }, []);
-  const [showForm, setShowForm] = useState(false);
-  const [editingMatch, setEditingMatch] = useState<Match | null>(null);
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [deletingMatch, setDeletingMatch] = useState<{ id: string; opponent: string } | null>(null);
-  const [permanentDeleting, setPermanentDeleting] = useState<{ id: string; opponent: string } | null>(null);
   const [showDeleted, setShowDeleted] = useState(false);
   const [emptyingTrash, setEmptyingTrash] = useState(false);
-  const [recordingMatch, setRecordingMatch] = useState<Match | null>(null);
-  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  // The match ⋮ menu and everything it opens (sheet, forms, delete
+  // dialogs) — useMatchMenu, shared with Home's Next match hero. The two
+  // callbacks are this screen's tab switches after an add / a result.
+  const { openMenu, setOpenMenu, menuBtnRef, openAddForm, overlays: matchMenuOverlays } = useMatchMenu({
+    matches,
+    setMatches,
+    onMatchAdded: () => setActiveTab('upcoming'),
+    onResultRecorded: () => setActiveTab('completed'),
+  });
   // NOTE on the removed Sync button: cricclubs.com blocks Apify's residential
   // proxy IPs (verified 2026-05-19 — 403 across all retries). The Edge
   // Function `?type=full-sync` route is still there but no longer surfaced
@@ -1218,126 +1529,6 @@ export default function MatchSchedule() {
   const monthGroups = groupByMonth(restUpcoming);
 
   /* ── Handlers (Supabase + localStorage fallback) ── */
-  const handleAdd = async (data: Omit<Match, 'id' | 'status'>, keepOpen?: boolean) => {
-    if (isCloudMode() && !selectedSeasonId) {
-      toast.error('No season selected');
-      return;
-    }
-    if (isCloudMode() && selectedSeasonId) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-
-      const { data: row, error } = await supabase
-        .from('cricket_schedule_matches')
-        .insert({ season_id: selectedSeasonId, ...data, status: 'upcoming', team_id: currentTeamId })
-        .select()
-        .single();
-
-      if (error) {
-        toast.error('Failed to save match');
-        console.error('[schedule] insert error:', error);
-        return;
-      }
-      setMatches((prev) => [...prev, row as Match]);
-    } else {
-      const newMatch: Match = { ...data, id: Date.now().toString(), status: 'upcoming', deleted_at: null };
-      setMatches((prev) => {
-        const next = [...prev, newMatch];
-        localSaveMatches(next);
-        return next;
-      });
-    }
-
-    if (!keepOpen) {
-      setShowForm(false);
-      setActiveTab('upcoming');
-    }
-    toast.success(`Match vs ${data.opponent} scheduled`);
-  };
-
-  const handleEdit = async (data: Omit<Match, 'id' | 'status'>) => {
-    if (!editingMatch) return;
-
-    if (isCloudMode()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-      const { error } = await supabase
-        .from('cricket_schedule_matches')
-        .update(data)
-        .eq('id', editingMatch.id);
-      if (error) { toast.error('Failed to update'); return; }
-    }
-
-    setMatches((prev) => {
-      const next = prev.map((m) => m.id === editingMatch.id ? { ...m, ...data } : m);
-      if (!isCloudMode()) localSaveMatches(next);
-      return next;
-    });
-    setEditingMatch(null);
-    setShowForm(false);
-    toast.success('Match updated');
-  };
-
-  const handleDelete = async (id: string) => {
-    const now = new Date().toISOString();
-    if (isCloudMode()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-      const { error } = await supabase
-        .from('cricket_schedule_matches')
-        .update({ deleted_at: now })
-        .eq('id', id);
-      if (error) { toast.error('Failed to delete'); return; }
-    }
-
-    setMatches((prev) => {
-      const next = prev.map((m) => m.id === id ? { ...m, deleted_at: now } : m);
-      if (!isCloudMode()) localSaveMatches(next);
-      return next;
-    });
-    setDeletingMatch(null);
-    toast.success('Match moved to trash');
-  };
-
-  const handleRestore = async (id: string) => {
-    if (isCloudMode()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-      const { error } = await supabase
-        .from('cricket_schedule_matches')
-        .update({ deleted_at: null })
-        .eq('id', id);
-      if (error) { toast.error('Failed to restore'); return; }
-    }
-
-    setMatches((prev) => {
-      const next = prev.map((m) => m.id === id ? { ...m, deleted_at: null } : m);
-      if (!isCloudMode()) localSaveMatches(next);
-      return next;
-    });
-    toast.success('Match restored');
-  };
-
-  const handlePermanentDelete = async (id: string) => {
-    if (isCloudMode()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-      const { error } = await supabase
-        .from('cricket_schedule_matches')
-        .delete()
-        .eq('id', id);
-      if (error) { toast.error('Failed to delete permanently'); return; }
-    }
-
-    setMatches((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      if (!isCloudMode()) localSaveMatches(next);
-      return next;
-    });
-    setPermanentDeleting(null);
-    toast.success('Match permanently deleted');
-  };
-
   const handleEmptyTrash = async () => {
     if (isCloudMode()) {
       const supabase = getSupabaseClient();
@@ -1357,80 +1548,6 @@ export default function MatchSchedule() {
     });
     toast.success('Trash emptied');
   };
-
-  const handleRecordResult = async (matchId: string, data: { result: 'won' | 'lost' | 'draw' }) => {
-    const updates = { ...data, status: 'completed' as const };
-
-    if (isCloudMode()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-      const { error } = await supabase
-        .from('cricket_schedule_matches')
-        .update(updates)
-        .eq('id', matchId);
-      if (error) { toast.error('Failed to save result'); return; }
-    }
-
-    setMatches((prev) => {
-      const next = prev.map((m) => m.id === matchId ? { ...m, ...updates } : m);
-      if (!isCloudMode()) localSaveMatches(next);
-      return next;
-    });
-    setRecordingMatch(null);
-    setActiveTab('completed');
-    toast.success('Result recorded');
-  };
-
-  /* ── CardMenu items builder ── */
-  const getMenuItems = (matchId: string) => {
-    const m = matches.find((m) => m.id === matchId);
-    if (!m) return [];
-    const isDeleted = !!m.deleted_at;
-
-    if (isDeleted) {
-      return [
-        { label: 'Restore', icon: <ArchiveRestore size={15} />, color: 'var(--cricket)', onClick: () => handleRestore(m.id) },
-        { label: 'Delete Forever', icon: <Trash2 size={15} />, color: 'var(--red)', onClick: () => setPermanentDeleting({ id: m.id, opponent: m.opponent }), dividerBefore: true },
-      ];
-    }
-
-    // Record Result is only offered for practice matches. League match
-    // results sync from cricclubs (via the iOS Shortcut + Edge Function),
-    // and a manual override would create divergence — see the RICM
-    // incident (2026-05-18) where date+result drift made the schedule
-    // disagree with cricclubs truth.
-    const isPractice = m.match_type === 'practice';
-    // Add to Calendar only makes sense for matches that haven't happened yet —
-    // a past match has nothing to remind the user about.
-    const isUpcoming = m.status === 'upcoming';
-    return [
-      ...(isUpcoming ? [{ label: 'Add to Calendar', icon: <Calendar size={15} />, color: 'var(--text)', onClick: () => addToCalendar(m) }] : []),
-      ...(isUpcoming ? [{
-        label: 'Copy poll text',
-        icon: <Copy size={15} />,
-        color: 'var(--text)',
-        onClick: () => {
-          navigator.clipboard?.writeText(buildSquadPollText(m))
-            .then(() => toast.success('Poll text copied'))
-            .catch(() => toast.error('Could not copy'));
-        },
-      }] : []),
-      ...(isUpcoming ? [{
-        label: 'Copy reminder text',
-        icon: <Copy size={15} />,
-        color: 'var(--text)',
-        onClick: () => {
-          navigator.clipboard?.writeText(buildMatchReminderText(m, { today: todayPT() }))
-            .then(() => toast.success('Reminder copied'))
-            .catch(() => toast.error('Could not copy'));
-        },
-      }] : []),
-      ...(isPractice ? [{ label: 'Record Result', icon: <MdScoreboard size={15} />, color: 'var(--cricket)', onClick: () => setRecordingMatch(m) }] : []),
-      { label: 'Edit', icon: <Pencil size={15} />, color: 'var(--text)', onClick: () => { setEditingMatch(m); setShowForm(true); } },
-      { label: 'Delete', icon: <Trash2 size={15} />, color: 'var(--red)', onClick: () => setDeletingMatch({ id: m.id, opponent: m.opponent }), dividerBefore: true },
-    ];
-  };
-
 
   /* Contextual navigation — belongs to the League Schedule content, directly
      under the section header. Stats is a sibling view that lives on its own
@@ -1476,13 +1593,9 @@ export default function MatchSchedule() {
           title="No matches scheduled"
           description="Schedule your first match to keep the team updated"
           brand="cricket"
-          action={isAdmin ? { label: '+ Schedule Match', onClick: () => setShowForm(true) } : undefined}
+          action={isAdmin ? { label: '+ Schedule Match', onClick: openAddForm } : undefined}
         />
-        <MatchForm
-          open={showForm}
-          onClose={() => { setShowForm(false); setEditingMatch(null); }}
-          onSubmit={handleAdd}
-        />
+        {matchMenuOverlays}
       </div>
     );
   }
@@ -1677,66 +1790,6 @@ export default function MatchSchedule() {
 
       </div>
 
-      {/* Match context menu — shared bottom-sheet ActionSheet, same items */}
-      <ActionSheet
-        open={openMenu !== null}
-        onOpenChange={(o) => { if (!o) setOpenMenu(null); }}
-        title="Match actions"
-        {...(() => {
-          const m = openMenu ? matches.find((x) => x.id === openMenu) : undefined;
-          if (!m) return {};
-          const result = m.result === 'won' ? 'Won' : m.result === 'lost' ? 'Lost' : m.result === 'draw' ? 'Draw' : null;
-          return {
-            heading: `vs ${m.opponent.replace(/^MTCA\s+/i, '')}`,
-            detail: [formatMatchDate(m.match_date), result, m.venue || null].filter(Boolean).join(' · '),
-          };
-        })()}
-        items={openMenu ? getMenuItems(openMenu) : []}
-      />
-
-      {/* Soft-delete confirmation dialog */}
-      <Dialog open={!!deletingMatch} onOpenChange={(open) => { if (!open) setDeletingMatch(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Match?</DialogTitle>
-            <DialogDescription>
-              Match vs {deletingMatch?.opponent} will be moved to Recently Deleted. You can restore it later.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="secondary" onClick={() => setDeletingMatch(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => { if (deletingMatch) handleDelete(deletingMatch.id); }}>Delete</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Permanent delete confirmation dialog — the one irreversible action
-          in this screen, so a tap is not enough: confirming takes a full
-          slide (SlideToConfirm). The soft delete above stays a plain tap
-          because it is restorable. */}
-      <Dialog open={!!permanentDeleting} onOpenChange={(open) => { if (!open) setPermanentDeleting(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Permanently Delete?</DialogTitle>
-            <DialogDescription>
-              Match vs {permanentDeleting?.opponent} will be permanently removed. This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="items-center">
-            <Button variant="secondary" onClick={() => setPermanentDeleting(null)}>Cancel</Button>
-            <div className="min-w-0 flex-1">
-              {permanentDeleting && (
-                <SlideToConfirm
-                  key={permanentDeleting.id}
-                  label="Slide to delete forever"
-                  onConfirm={() => handlePermanentDelete(permanentDeleting.id)}
-                />
-              )}
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Empty Trash confirmation — a bulk permanent delete, so the section
           button asks first instead of firing immediately. */}
       <Dialog open={emptyingTrash} onOpenChange={(open) => { if (!open) setEmptyingTrash(false); }}>
@@ -1758,28 +1811,15 @@ export default function MatchSchedule() {
       {/* FAB for admin — shared placement, see CricketFab */}
       {isAdmin && (
         <CricketFab
-          onClick={() => { setEditingMatch(null); setShowForm(true); }}
+          onClick={openAddForm}
           label="Add match"
         >
           <Plus size={24} />
         </CricketFab>
       )}
 
-      {/* Match Form Drawer */}
-      <MatchForm
-        open={showForm}
-        onClose={() => { setShowForm(false); setEditingMatch(null); }}
-        onSubmit={editingMatch ? handleEdit : handleAdd}
-        initialData={editingMatch || undefined}
-      />
-
-      {/* Result Form Drawer */}
-      <ResultForm
-        open={!!recordingMatch}
-        match={recordingMatch}
-        onClose={() => setRecordingMatch(null)}
-        onSubmit={handleRecordResult}
-      />
+      {/* The ⋮ menu's sheet, forms and delete dialogs (useMatchMenu) */}
+      {matchMenuOverlays}
 
       {/* Spacer for fixed bottom tab bar */}
       <div className="h-24" />

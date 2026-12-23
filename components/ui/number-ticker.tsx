@@ -20,6 +20,7 @@ export function NumberTicker({
   className,
   decimalPlaces = 0,
   duration = 1000,
+  replayOnEnter = false,
 }: {
   value: number;
   direction?: 'up' | 'down';
@@ -28,21 +29,36 @@ export function NumberTicker({
   decimalPlaces?: number;
   /** Animation duration in ms. Default 1000. */
   duration?: number;
+  /** Replay the count-up every time the element scrolls back into view
+   *  — scrolling down into view or back up into view — instead of
+   *  firing once. Opt-in: callers keep the fire-once behaviour unless
+   *  they pass this. */
+  replayOnEnter?: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [inView, setInView] = useState(false);
+  // Mirrors inView so the observer only acts on genuine enter/leave
+  // transitions: a repeat "intersecting" callback for the entry that is
+  // already on screen must not restart a count-up mid-flight.
+  const inViewRef = useRef(false);
 
-  // Trigger once when the element scrolls into view.
+  // Trigger when the element scrolls into view. Fire-once mode unobserves
+  // after the first entry; replay mode stays observed and resets when
+  // the element leaves, so the next entry replays the count-up.
   useEffect(() => {
-    if (!ref.current || inView) return;
+    if (!ref.current) return;
     const el = ref.current;
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
+            if (inViewRef.current) continue;
+            inViewRef.current = true;
             setInView(true);
-            observer.unobserve(entry.target);
-            break;
+            if (!replayOnEnter) observer.unobserve(entry.target);
+          } else if (replayOnEnter && inViewRef.current) {
+            inViewRef.current = false;
+            setInView(false);
           }
         }
       },
@@ -50,7 +66,7 @@ export function NumberTicker({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [inView]);
+  }, [replayOnEnter]);
 
   // Drive the count-up via requestAnimationFrame.
   useEffect(() => {

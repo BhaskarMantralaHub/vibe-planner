@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuthStore, type UserTeam } from '@/stores/auth-store';
 import { Text, Spinner } from '@/components/ui';
 import { ChevronDown, Check } from 'lucide-react';
@@ -102,13 +103,32 @@ export default function TeamSwitcher() {
     }, 400);
   };
 
-  // Single-team: logo + name
+  // Single-team: logo + name. For a signed-in viewer the wordmark is the
+  // app's home button — tapping it goes to the Home snapshot
+  // (/cricket?view=home, the dashboard's ?view= mechanism, so it's a soft
+  // navigation from any cricket screen, never a reload). It still reads
+  // as the title, not a link: same wordmark, no underline, just the tap
+  // feedback the multi-team button uses, on a 44px-tall target. Signed
+  // out (login / sign-up / reset) there is no home to go to yet, so the
+  // identity stays a plain label there.
   if (!isMultiTeam) {
+    if (!user) {
+      return (
+        <div className="flex items-center gap-2">
+          {currentTeam && <TeamLogo team={currentTeam} size="sm" />}
+          <TeamWordmark name={teamName} />
+        </div>
+      );
+    }
     return (
-      <div className="flex items-center gap-2">
+      <Link
+        href="/cricket?view=home"
+        aria-label={`${teamName} — go to Home`}
+        className="flex min-h-11 cursor-pointer items-center gap-2 transition-all active:scale-[0.96] active:opacity-80"
+      >
         {currentTeam && <TeamLogo team={currentTeam} size="sm" />}
         <TeamWordmark name={teamName} />
-      </div>
+      </Link>
     );
   }
 
