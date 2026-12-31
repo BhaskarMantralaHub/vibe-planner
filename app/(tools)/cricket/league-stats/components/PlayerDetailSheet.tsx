@@ -216,7 +216,12 @@ export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.El
         </div>
       </DrawerHeader>
 
-      <DrawerBody>
+      {/* fixedHeight: the season-history skeleton below is swapped for a
+          table (or for nothing, for a single-season player) when the
+          background innings tier lands — content changes height while the
+          sheet is open, which is the DrawerBody growth trap. A fixed body
+          height turns that swap into internal scrolling. */}
+      <DrawerBody fixedHeight>
         {/* Sections cascade in with the card-rise animation when the sheet
             opens — gives the deep-layer screen a "presenting itself" feel
             instead of appearing as a static page. Each block waits ~80ms
@@ -360,11 +365,36 @@ export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.El
             <Section icon={<History className="h-4 w-4" style={{ color: accent }} />} title="Season by season">
               {/* Skeleton, not absence — see the historyLoading prop. The
                   section must visibly wait for the background tier rather
-                  than silently vanish until the unscoped rows land. */}
-              <div data-testid="season-history-loading" aria-busy="true" className="space-y-2 py-1">
-                <Skeleton className="h-4 w-3/4 rounded-md" />
-                <Skeleton className="h-4 w-full rounded-md" />
-                <Skeleton className="h-4 w-2/3 rounded-md" />
+                  than silently vanish until the unscoped rows land. Shaped
+                  and sized like a typical two-season table (header + two
+                  season rows + career row, same box and row padding as
+                  SeasonHistoryTable) so when the real table replaces it
+                  the sheet's scroll position barely moves. */}
+              <div
+                data-testid="season-history-loading"
+                aria-busy="true"
+                className="overflow-hidden rounded-xl"
+                style={{ border: `1px solid color-mix(in srgb, ${accent} 14%, var(--border))` }}
+              >
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="flex items-center gap-1.5 px-2.5 py-2"
+                    style={{
+                      ...(i > 0 ? { borderTop: '1px solid var(--border)' } : {}),
+                      ...(i === 0
+                        ? { background: `color-mix(in srgb, ${accent} 8%, var(--surface))` }
+                        : {}),
+                    }}
+                  >
+                    <Skeleton className="h-4 w-24 rounded-md" />
+                    <Skeleton className="ml-auto h-4 w-7 rounded-md" />
+                    <Skeleton className="h-4 w-7 rounded-md" />
+                    <Skeleton className="h-4 w-7 rounded-md" />
+                    <Skeleton className="h-4 w-7 rounded-md" />
+                    <Skeleton className="h-4 w-7 rounded-md" />
+                  </div>
+                ))}
               </div>
             </Section>
           </div>
