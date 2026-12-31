@@ -106,11 +106,13 @@ function DrawerHeader({ children, className }: { children: ReactNode; className?
  * DrawerContent is anchored `fixed bottom-0`, content appearing under the cap
  * grows the box UPWARD — the top edge jumps with no transition and whatever the
  * reader is looking at teleports up the screen. Such a sheet wants a FIXED
- * `height: 70dvh` so growth becomes ordinary internal scrolling. Add that as an
- * opt-in prop when the first such sheet actually needs it; the player sheet was
- * expected to, until season scoping bounded its list instead.
+ * `height: 70dvh` so growth becomes ordinary internal scrolling. That opt-in
+ * is the `fixedHeight` prop below; the player sheet takes it, because its
+ * season-history skeleton is replaced — once the background innings tier
+ * lands — by a table that can be taller than the skeleton, or by nothing at
+ * all for a single-season player.
  */
-function DrawerBody({ children, className }: { children: ReactNode; className?: string }) {
+function DrawerBody({ children, className, fixedHeight = false }: { children: ReactNode; className?: string; fixedHeight?: boolean }) {
   const bodyRef = useRef<HTMLDivElement>(null);
 
   return (
@@ -119,7 +121,13 @@ function DrawerBody({ children, className }: { children: ReactNode; className?: 
       className={cn('min-h-0 px-5 pt-4 space-y-4 overflow-y-auto overscroll-contain', className)}
       // pb-6 plus the home-indicator inset — with viewport-fit=cover the sheet
       // reaches the physical screen bottom, so content must clear the bar.
-      style={{ maxHeight: '70dvh', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
+      style={{
+        // Default is a CAP (short sheets hug their content); `fixedHeight`
+        // pins the height instead so in-place growth scrolls internally
+        // rather than moving the sheet's top edge — see the note above.
+        ...(fixedHeight ? { height: '70dvh' } : { maxHeight: '70dvh' }),
+        paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))',
+      }}
     >
       {children}
     </div>

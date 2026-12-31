@@ -6,6 +6,11 @@ import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { perfStart, perfEnd } from '@/lib/perf';
 import {
+  fetchInnings,
+  inningsScopeForSeason,
+  type InningsScope,
+} from '../../lib/inningsQueries';
+import {
   Text,
   Skeleton,
   EmptyState,
@@ -358,6 +363,16 @@ const computeAllRound = (
 };
 
 
+// Column lists for the raw innings tables, shared by both fetch tiers
+// (scoped + unscoped) so the two can never drift apart.
+const BATTING_INNINGS_COLUMNS =
+  'match_row_id, team_id, player_id, cricclubs_name, batting_team, ' +
+  'innings_number, batting_position, runs, balls, fours, sixes, ' +
+  'strike_rate, dismissal, not_out, did_not_bat';
+const BOWLING_INNINGS_COLUMNS =
+  'match_row_id, team_id, player_id, cricclubs_name, bowling_team, ' +
+  'overs, maidens, runs, wickets, economy';
+
 // ── Main component ────────────────────────────────────────────────────────
 
 export default function LeagueStatsView() {
@@ -371,11 +386,21 @@ export default function LeagueStatsView() {
   // before they are subscribed to: changing the pill must re-scope the stats.
   const seasons = useCricketStore((s) => s.seasons);
   const selectedSeasonId = useCricketStore((s) => s.selectedSeasonId);
+  /** The season selection is only knowable once loadSeasons settles (it
+   *  early-returns when seasons are already in the store, so this is fast
+   *  on a warm visit). Until then an unresolved selection reads as "no
+   *  season selected" — the innings effects wait for this flag so a
+   *  preselected season is never mistaken for the career scope. */
+  const [seasonsReady, setSeasonsReady] = useState(false);
   useEffect(() => {
+    let live = true;
     loadSeasons().catch(() => {
       // Non-fatal — stats can render without seasons; the selector just
       // stays as "No seasons" until the next attempt.
+    }).finally(() => {
+      if (live) setSeasonsReady(true);
     });
+    return () => { live = false; };
   }, [loadSeasons]);
   const cricclubsTeamName = useMemo(() => {
     // In cricclubs scorecards our team is named "MTCA Sunrisers Manteca";
@@ -423,26 +448,65 @@ export default function LeagueStatsView() {
    *  when a season cannot be scoped — see `scoped` below. */
   const [careerBatting, setCareerBatting] = useState<BattingSeasonRow[]>([]);
   const [careerBowling, setCareerBowling] = useState<BowlingSeasonRow[]>([]);
-  /** The raw per-innings rows have arrived. Season-scoped figures are derived
-   *  from them, so the page must not paint career numbers first and then swap —
-   *  the figures would visibly change under the reader. */
-  const [rawLoaded, setRawLoaded] = useState(false);
   /* The UNSCOPED rows as fetched. Nothing below should read these directly —
    * the season-scoped `battingMatches` / `bowlingMatches` / `matches` derived
    * further down shadow them deliberately, so every consumer is scoped by
    * default and forgetting to scope one is not possible. */
   const [battingMatchesAll, setBattingMatchesAll] = useState<BattingMatchRow[]>([]);
   const [bowlingMatchesAll, setBowlingMatchesAll] = useState<BowlingMatchRow[]>([]);
+  /** Load key (`team|reload`) the unscoped rows above belong to. Keyed, not
+   *  a bare boolean: after a team switch the previous team's rows must not
+   *  read as "history loaded" — the player sheet would present the wrong
+   *  career. See `historyLoaded` below. */
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
+  /* The SCOPED tier: the selected season's rows, filtered server-side by
+   * league id. When a season is selected these — not the unscoped download —
+   * are what gate first paint. */
+  const [scopedBatting, setScopedBatting] = useState<BattingMatchRow[]>([]);
+  const [scopedBowling, setScopedBowling] = useState<BowlingMatchRow[]>([]);
+  /** Scope key (`team|reload|league`) the scoped rows above belong to. */
+  const [scopedFor, setScopedFor] = useState<string | null>(null);
+  /** Scope key the scoped fetch has SETTLED for, success or failure. The
+   *  background (unscoped) tier waits for this so the two downloads don't
+   *  race each other for bandwidth on a slow connection — and a failed
+   *  scoped fetch must still release it, because the unscoped rows are the
+   *  scoped tier's fallback (see the `battingMatches` derivation). */
+  const [scopedSettledFor, setScopedSettledFor] = useState<string | null>(null);
   const [matchesAll, setMatchesAll] = useState<MatchRow[]>([]);
   const [roster, setRoster] = useState<RosterRow[]>([]);
   // Bump to re-fire the data-load effect (used by the error-state Retry button).
   const [reloadKey, setReloadKey] = useState(0);
   const reload = () => setReloadKey((k) => k + 1);
 
-  // ── Phased load: render the main batting/bowling tables as soon as the
-  // 4 fast aggregate queries return; let the heavier per-innings queries
-  // (which only feed drilldowns + catches/all-rounder rankings) fill in
-  // afterwards. ~30-50% perceived-load-time win when raw innings tables grow.
+  /* The selected season and its league id, resolved before the load
+   * effects: the innings tiers below key off them. (The scoping rules
+   * themselves live with the derived memos further down.) */
+  const season = seasons.find((s) => s.id === selectedSeasonId);
+  const seasonLeagueId = season?.cricclubs_league_id ?? null;
+
+  /* Tier bookkeeping. `loadKey` identifies a (team, reload) pair and
+   * `scopeKey` a (team, reload, league) triple; rows are only trusted
+   * while the key they arrived under still matches the current one. */
+  const loadKey = `${currentTeamId ?? ''}|${reloadKey}`;
+  const scopeKey = season && seasonLeagueId != null ? `${loadKey}|${seasonLeagueId}` : null;
+  const inningsScope = inningsScopeForSeason(season);
+  /** The UNSCOPED rows for this team+reload have arrived — the player
+   *  sheet's career history may be shown. A different fact from the paint
+   *  gate, deliberately: the two tiers land at different times, and the
+   *  sheet must skeleton while this is false rather than present an
+   *  empty history as "this player has only played one season". */
+  const historyLoaded = historyKey === loadKey;
+  const scopedLoaded = scopeKey !== null && scopedFor === scopeKey;
+  const scopedSettled = scopeKey !== null && (scopedLoaded || scopedSettledFor === scopeKey);
+
+  // ── Phased load, three tiers:
+  //   1. fast tier (this effect) — season aggregates, matches, roster; the
+  //      page skeleton lifts when these land.
+  //   2. scoped tier — the selected season's innings rows, server-filtered;
+  //      gates first paint of the scoped figures (see the paint gate).
+  //   3. background tier — the unscoped innings rows; only the player
+  //      sheet's career history and the PoM name index read them, so they
+  //      never gate paint.
   useEffect(() => {
     if (!currentTeamId) return;
     let cancelled = false;
@@ -487,27 +551,72 @@ export default function LeagueStatsView() {
       setLoading(false);
     });
 
-    // Slow tier — raw per-innings rows for drilldowns + catches/all-rounders.
-    // Fires concurrently; UI fills in when ready without blocking first paint.
-    const rawInningsToken = perfStart('league-stats:raw-innings');
+    return () => { cancelled = true; };
+  }, [currentTeamId, reloadKey]);
+
+  // ── Scoped tier: the selected season's innings rows, filtered SERVER-side
+  // by league id via the match embed (lib/inningsQueries) — one round trip,
+  // one season's rows. Fires whenever the scope changes (team, reload, or
+  // season switch). A season with no league id has no scoped tier: its
+  // figures are the empty set by definition, derived below without a fetch.
+  useEffect(() => {
+    if (!currentTeamId || !scopeKey || seasonLeagueId == null) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    const scope: InningsScope = { kind: 'season', leagueId: seasonLeagueId };
+    const token = perfStart('league-stats:scoped-innings');
     Promise.all([
-      supabase
-        .from('cricclubs_batting')
-        .select(
-          'match_row_id, team_id, player_id, cricclubs_name, batting_team, ' +
-            'innings_number, batting_position, runs, balls, fours, sixes, ' +
-            'strike_rate, dismissal, not_out, did_not_bat',
-        )
-        .eq('team_id', currentTeamId),
-      supabase
-        .from('cricclubs_bowling')
-        .select(
-          'match_row_id, team_id, player_id, cricclubs_name, bowling_team, ' +
-            'overs, maidens, runs, wickets, economy',
-        )
-        .eq('team_id', currentTeamId),
+      fetchInnings<BattingMatchRow>(supabase, 'cricclubs_batting', BATTING_INNINGS_COLUMNS, currentTeamId, scope),
+      fetchInnings<BowlingMatchRow>(supabase, 'cricclubs_bowling', BOWLING_INNINGS_COLUMNS, currentTeamId, scope),
     ]).then(([batm, bowm]) => {
-      perfEnd('league-stats:raw-innings', rawInningsToken, {
+      perfEnd('league-stats:scoped-innings', token, {
+        leagueId: seasonLeagueId,
+        battingRows: batm.data?.length ?? 0,
+        bowlingRows: bowm.data?.length ?? 0,
+      });
+      if (cancelled) return;
+      setScopedSettledFor(scopeKey);
+      // Per-innings errors don't block the main UI — log and let the
+      // background tier cover: the paint gate accepts the unscoped rows,
+      // which filter to exactly this season's set.
+      if (batm.error || bowm.error) {
+        console.warn('League stats: scoped per-innings load failed', batm.error ?? bowm.error);
+        return;
+      }
+      setScopedBatting(batm.data ?? []);
+      setScopedBowling(bowm.data ?? []);
+      setScopedFor(scopeKey);
+    });
+    return () => { cancelled = true; };
+  }, [currentTeamId, scopeKey, seasonLeagueId]);
+
+  // ── Background tier: the UNSCOPED innings rows, every season. Only the
+  // player sheet's career history (computePlayerHistory is deliberately
+  // cross-season) and the PoM name index read them, so they load after the
+  // paint-gating tier and never gate paint themselves. In season scope this
+  // waits for the scoped fetch to settle, so the big download doesn't race
+  // the small one; in career scope there is no scoped tier and it fires as
+  // soon as the selection is known. A season with no league id skips it
+  // entirely — that download is precisely the one the scoping exists to
+  // avoid, and nothing on this page can show its rows under that pill.
+  // Note the download is a superset of the scoped tier's: the season's rows
+  // arrive twice on a cold load. Total KB rises slightly; time-to-first-
+  // content is the metric this tiering is judged on.
+  useEffect(() => {
+    if (!currentTeamId || !seasonsReady) return;
+    if (inningsScope.kind === 'empty') return;
+    if (inningsScope.kind === 'season' && !scopedSettled) return;
+    if (historyKey === loadKey) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    const token = perfStart('league-stats:raw-innings');
+    Promise.all([
+      fetchInnings<BattingMatchRow>(supabase, 'cricclubs_batting', BATTING_INNINGS_COLUMNS, currentTeamId, { kind: 'career' }),
+      fetchInnings<BowlingMatchRow>(supabase, 'cricclubs_bowling', BOWLING_INNINGS_COLUMNS, currentTeamId, { kind: 'career' }),
+    ]).then(([batm, bowm]) => {
+      perfEnd('league-stats:raw-innings', token, {
         battingRows: batm.data?.length ?? 0,
         bowlingRows: bowm.data?.length ?? 0,
       });
@@ -517,13 +626,12 @@ export default function LeagueStatsView() {
         console.warn('League stats: per-innings load failed', batm.error ?? bowm.error);
         return;
       }
-      setBattingMatchesAll((batm.data ?? []) as BattingMatchRow[]);
-      setBowlingMatchesAll((bowm.data ?? []) as BowlingMatchRow[]);
-      setRawLoaded(true);
+      setBattingMatchesAll(batm.data ?? []);
+      setBowlingMatchesAll(bowm.data ?? []);
+      setHistoryKey(loadKey);
     });
-
     return () => { cancelled = true; };
-  }, [currentTeamId, reloadKey]);
+  }, [currentTeamId, seasonsReady, inningsScope.kind, scopedSettled, historyKey, loadKey]);
 
   /* ── Season scoping ─────────────────────────────────────────────────────
    *
@@ -544,9 +652,6 @@ export default function LeagueStatsView() {
    *
    * Career figures are therefore only used when NO season is selected at all.
    */
-  const season = seasons.find((s) => s.id === selectedSeasonId);
-  const seasonLeagueId = season?.cricclubs_league_id ?? null;
-
   const seasonMatchIds = useMemo(
     () => {
       if (!season) return null;
@@ -564,13 +669,34 @@ export default function LeagueStatsView() {
     () => (seasonMatchIds ? matchesAll.filter((m) => seasonMatchIds.has(m.id)) : matchesAll),
     [matchesAll, seasonMatchIds],
   );
+  /* The innings rows for the scope in force, by tier:
+   *   no season        → the unscoped rows (career scope IS all rows);
+   *   season, no league → the empty set — no fetch ever feeds this scope;
+   *   season + league  → the scoped tier's rows once they land, else the
+   *                      unscoped rows filtered down (the same set, arrived
+   *                      by the other road — e.g. the season was switched
+   *                      after the background tier had already landed);
+   *   neither yet      → empty, and the paint gate below keeps the page on
+   *                      the skeleton until one of the tiers arrives. */
   const battingMatches = useMemo(
-    () => (seasonMatchIds ? battingMatchesAll.filter((r) => seasonMatchIds.has(r.match_row_id)) : battingMatchesAll),
-    [battingMatchesAll, seasonMatchIds],
+    () => {
+      if (!seasonMatchIds) return battingMatchesAll;
+      if (seasonLeagueId == null) return [];
+      if (scopedLoaded) return scopedBatting;
+      if (historyLoaded) return battingMatchesAll.filter((r) => seasonMatchIds.has(r.match_row_id));
+      return [];
+    },
+    [seasonMatchIds, seasonLeagueId, scopedLoaded, scopedBatting, historyLoaded, battingMatchesAll],
   );
   const bowlingMatches = useMemo(
-    () => (seasonMatchIds ? bowlingMatchesAll.filter((r) => seasonMatchIds.has(r.match_row_id)) : bowlingMatchesAll),
-    [bowlingMatchesAll, seasonMatchIds],
+    () => {
+      if (!seasonMatchIds) return bowlingMatchesAll;
+      if (seasonLeagueId == null) return [];
+      if (scopedLoaded) return scopedBowling;
+      if (historyLoaded) return bowlingMatchesAll.filter((r) => seasonMatchIds.has(r.match_row_id));
+      return [];
+    },
+    [seasonMatchIds, seasonLeagueId, scopedLoaded, scopedBowling, historyLoaded, bowlingMatchesAll],
   );
 
   const rosterNameById = useMemo(
@@ -885,13 +1011,19 @@ export default function LeagueStatsView() {
    * The skeleton mimics the final layout rather than showing generic
    * rectangles, so resolving does not shape-shift.
    *
-   * `scoped && !rawLoaded` is the second condition and it matters: when a
-   * season filter is in force the figures come from the raw innings rows, so
-   * painting the career aggregates first and swapping when the raw rows land
+   * The second condition is the scoped paint gate, and it matters: when a
+   * season filter is in force the figures come from the innings rows, so
+   * painting the career aggregates first and swapping when the rows land
    * would show every number changing under the reader. Better a slightly
-   * longer skeleton than figures that visibly correct themselves.
+   * longer skeleton than figures that visibly correct themselves. The gate
+   * now waits only for the SCOPED tier (one season's rows, server-filtered)
+   * — or the unscoped rows, which filter to the same set — never for the
+   * full career download. A season with no league id has nothing to wait
+   * for: its figures are the empty set, honestly, as soon as the fast
+   * tier lands.
    */
-  if (loading || (scoped && !rawLoaded)) {
+  const inningsGate = scoped && seasonLeagueId != null && !scopedLoaded && !historyLoaded;
+  if (loading || inningsGate) {
     return <LeagueStatsSkeleton viewMode={viewMode} />;
   }
 
@@ -1036,6 +1168,7 @@ export default function LeagueStatsView() {
         runoutsByMatch={runoutsByPlayer.get(sheetPlayer.player_id)}
         matchLookup={matchLookup}
         history={sheetHistory}
+        historyLoading={!historyLoaded}
         scopeLabel={scopeLabel}
         awards={awardsByPlayerDetail.get(sheetPlayer.player_id) ?? []}
         chances={sheetChances}
