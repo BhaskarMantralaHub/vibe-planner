@@ -17,9 +17,13 @@ function MomentsPage() {
 
   const postCount = gallery.filter((p) => !p.deleted_at).length;
 
+  // Depend on user?.id, not the user object: Supabase re-fires its auth
+  // event with a NEW user object on every tab refocus, which would
+  // re-run this load each time. The id is stable across those re-fires.
+  const userId = user?.id;
   useEffect(() => {
-    if (isCloudMode() && user) loadMoments(user.id);
-  }, [user, loadMoments]);
+    if (isCloudMode() && userId) loadMoments(userId);
+  }, [userId, loadMoments]);
 
   // Listen for notification click → scroll to post
   useEffect(() => {

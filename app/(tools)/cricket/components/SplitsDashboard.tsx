@@ -545,7 +545,7 @@ export default function SplitsDashboard() {
                   </Text>
                 </div>
               )}
-              <RefreshButton onRefresh={async () => { if (selectedSeasonId) { await loadSplits(selectedSeasonId); toast.success('Splits refreshed'); } }} variant="bordered" title="Refresh splits" />
+              <RefreshButton onRefresh={async () => { if (selectedSeasonId) { await loadSplits(selectedSeasonId, true); toast.success('Splits refreshed'); } }} variant="bordered" title="Refresh splits" />
             </div>
           </div>
           {allSettled ? (

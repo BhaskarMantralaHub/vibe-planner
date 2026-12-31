@@ -143,6 +143,8 @@ interface CricketState {
   selectedSeasonId: string | null;
   lastLoadedAt: number | null;
   lastLoadedTeamId: string | null;
+  galleryLoadedAt: number | null;
+  galleryLoadedTeamId: string | null;
   adminUserIds: string[];
   signedUpEmails: string[];
   pendingMembers: PendingMember[];
@@ -261,6 +263,8 @@ export const useCricketStore = create<CricketState>((set, get) => ({
   selectedSeasonId: null,
   lastLoadedAt: null,
   lastLoadedTeamId: null,
+  galleryLoadedAt: null,
+  galleryLoadedTeamId: null,
   adminUserIds: [],
   signedUpEmails: [],
   pendingMembers: [],
@@ -271,7 +275,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
   editingPlayer: null,
 
   loadAll: async (userId: string, forceRefresh = false) => {
-    const STALE_MS = 30_000; // 30 seconds
+    const STALE_MS = 180_000; // 3 minutes
     const { lastLoadedAt, lastLoadedTeamId } = get();
     const teamId = getCurrentTeamId();
 
@@ -422,7 +426,33 @@ export const useCricketStore = create<CricketState>((set, get) => ({
   },
 
   loadMoments: async (userId: string) => {
-    set({ loading: true });
+    const GALLERY_STALE_MS = 180_000; // 3 minutes — same TTL as loadAll
+    const { galleryLoadedAt, galleryLoadedTeamId, lastLoadedAt, lastLoadedTeamId } = get();
+    const teamId = getCurrentTeamId();
+
+    // Skip if the gallery was loaded for this team within the TTL. The
+    // gallery keeps its own freshness stamp (galleryLoadedAt), separate
+    // from loadAll's lastLoadedAt: the two loaders fetch it under
+    // different conditions, so one must not speak for the other. A skip
+    // is not a load — no spinner, no progress bar, no perf sample.
+    if (
+      galleryLoadedAt !== null &&
+      galleryLoadedTeamId === teamId &&
+      Date.now() - galleryLoadedAt < GALLERY_STALE_MS
+    ) {
+      set({ loading: false });
+      return;
+    }
+
+    // Only the FIRST gallery load blanks the page. A revalidation (the
+    // tab regaining focus re-fires the auth listener, which re-runs this
+    // load) keeps the feed on screen; TopProgressBar shows it instead.
+    // lastLoadedAt counts as "data exists" because loadAll fills the
+    // gallery too.
+    const hasGalleryData =
+      (galleryLoadedAt !== null && galleryLoadedTeamId === teamId) ||
+      (lastLoadedAt !== null && lastLoadedTeamId === teamId);
+    if (!hasGalleryData) set({ loading: true });
     let perfToken: string | undefined;
     const ui = useUIStore.getState();
     ui.beginLoad();
@@ -432,7 +462,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
       perfToken = perfStart('cricket:loadMoments');
       const data = localLoad();
       const selectedSeasonId = resolveSeason(data.seasons, get().selectedSeasonId);
-      set({ ...data, fees: [], selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false });
+      set({ ...data, fees: [], selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false, galleryLoadedAt: Date.now(), galleryLoadedTeamId: teamId });
       return;
     }
 
@@ -441,8 +471,6 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     // Mark starts after the client guard so a missing client doesn't
     // log a ~0ms sample that dilutes the baseline.
     perfToken = perfStart('cricket:loadMoments');
-
-    const teamId = getCurrentTeamId();
 
     // Batch 1: Gallery posts + essential context only (4 queries instead of 13)
     let playersQ = supabase.from('cricket_players').select('*').order('created_at');
@@ -470,7 +498,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     const postIds = gallery.map((p) => p.id);
 
     if (postIds.length === 0) {
-      set({ players, seasons, gallery, galleryTags: [], galleryComments: [], galleryLikes: [], commentReactions: [], notifications, selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false });
+      set({ players, seasons, gallery, galleryTags: [], galleryComments: [], galleryLikes: [], commentReactions: [], notifications, selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false, galleryLoadedAt: Date.now(), galleryLoadedTeamId: teamId });
       return;
     }
 
@@ -487,7 +515,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     const galleryLikes = (likesRes.data ?? []) as GalleryLike[];
     const commentReactions = (reactionsRes.data ?? []) as CommentReaction[];
 
-    set({ players, seasons, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false });
+    set({ players, seasons, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false, galleryLoadedAt: Date.now(), galleryLoadedTeamId: teamId });
     } finally {
       perfEnd('cricket:loadMoments', perfToken);
       ui.endLoad();

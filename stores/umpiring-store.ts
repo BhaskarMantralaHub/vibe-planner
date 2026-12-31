@@ -169,10 +169,11 @@ interface UmpiringState {
   settings: CricketUmpiringSettings | null;
   loading: boolean;
   loadedSeasonIds: Set<string>;
+  loadedAtBySeasonId: Map<string, number>;
   /** Duty id currently being claimed/released, for per-button spinners. */
   pendingId: string | null;
 
-  loadDuties: (seasonId: string) => Promise<void>;
+  loadDuties: (seasonId: string, forceRefresh?: boolean) => Promise<void>;
   reset: () => void;
 
   claimDuty: (dutyId: string) => Promise<DutyClaimResult>;
@@ -229,6 +230,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
   settings: null,
   loading: false,
   loadedSeasonIds: new Set<string>(),
+  loadedAtBySeasonId: new Map<string, number>(),
   pendingId: null,
 
   reset: () =>
@@ -237,15 +239,24 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       settings: null,
       loading: false,
       loadedSeasonIds: new Set<string>(),
+      loadedAtBySeasonId: new Map<string, number>(),
       pendingId: null,
     }),
 
-  loadDuties: async (seasonId: string) => {
+  loadDuties: async (seasonId: string, forceRefresh = false) => {
     if (!isCloudMode()) return;
     const supabase = getSupabaseClient();
     if (!supabase) return;
     const teamId = getCurrentTeamId();
     if (!teamId) return;
+
+    // Skip if this season was loaded within the TTL (unless forced).
+    // Every post-write refetch inside this store passes forceRefresh —
+    // a claim/assign/edit must always come back with fresh rows. A skip
+    // is not a load — no skeleton, no progress bar, no perf sample.
+    const STALE_MS = 180_000; // 3 minutes — same TTL as cricket-store
+    const loadedAt = get().loadedAtBySeasonId.get(seasonId);
+    if (!forceRefresh && loadedAt !== undefined && Date.now() - loadedAt < STALE_MS) return;
 
     // Skeleton only on first load for this season; revisits refetch silently
     // while TopProgressBar still signals work in flight.
@@ -282,11 +293,15 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       const nextLoaded = new Set(get().loadedSeasonIds);
       nextLoaded.add(seasonId);
 
+      const nextLoadedAt = new Map(get().loadedAtBySeasonId);
+      nextLoadedAt.set(seasonId, Date.now());
+
       set({
         duties: (dutiesRes.data ?? []) as CricketUmpiringDuty[],
         settings: (settingsRes.data ?? null) as CricketUmpiringSettings | null,
         loading: false,
         loadedSeasonIds: nextLoaded,
+        loadedAtBySeasonId: nextLoadedAt,
       });
     } finally {
       perfEnd('umpiring:loadDuties', perfToken, { duties: dutyCount });
@@ -319,7 +334,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       // Always refetch, success or not: on failure the user's view was stale
       // (someone else took it, or it moved), and leaving the old card up
       // invites a second confusing tap.
-      if (seasonId) await get().loadDuties(seasonId);
+      if (seasonId) await get().loadDuties(seasonId, true);
       return result;
     } finally {
       set({ pendingId: null });
@@ -341,7 +356,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       const seasonId = get().duties.find((d) => d.id === dutyId)?.season_id;
       if (result === 'ok') toast.success('Duty given up');
       else toast(DUTY_CLAIM_MESSAGES[result]);
-      if (seasonId) await get().loadDuties(seasonId);
+      if (seasonId) await get().loadDuties(seasonId, true);
       return result;
     } finally {
       set({ pendingId: null });
@@ -455,7 +470,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       return false;
     }
     toast.success(dutyIds.length > 1 ? `${dutyIds.length} duties marked done` : 'Marked as done');
-    if (seasonId) await get().loadDuties(seasonId);
+    if (seasonId) await get().loadDuties(seasonId, true);
     return true;
   },
 
@@ -582,7 +597,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       return;
     }
     toast.success('Extra umpire slot added');
-    await get().loadDuties(src.season_id);
+    await get().loadDuties(src.season_id, true);
   },
 
   addManualDuty: async (seasonId, data) => {
@@ -616,7 +631,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       return;
     }
     toast.success('Duty added');
-    await get().loadDuties(seasonId);
+    await get().loadDuties(seasonId, true);
   },
 
   /**
@@ -681,7 +696,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
     toast.success(
       siblingIds.length > 1 ? `Match updated (${siblingIds.length} slots)` : 'Match updated',
     );
-    await get().loadDuties(src.season_id);
+    await get().loadDuties(src.season_id, true);
   },
 
   deleteDuty: async (dutyId, deletedBy) => {
@@ -717,7 +732,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
       return;
     }
     toast.success(`Target set to ${target} per player`);
-    await get().loadDuties(seasonId);
+    await get().loadDuties(seasonId, true);
   },
 }));
 
@@ -766,5 +781,5 @@ async function patchDuty(
     return;
   }
   toast.success(successMessage);
-  if (seasonId) await get().loadDuties(seasonId);
+  if (seasonId) await get().loadDuties(seasonId, true);
 }
