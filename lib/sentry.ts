@@ -13,6 +13,16 @@ export function initSentry() {
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 0,
     beforeSend: scrubShareTokens,
+    // The permanent [perf] instrumentation logs via console.debug, and the
+    // default breadcrumbs integration would capture every one of those
+    // lines into the breadcrumb buffer, displacing real diagnostics ahead
+    // of an actual error. Drop them; the timings live in DevTools.
+    beforeBreadcrumb: (breadcrumb) =>
+      breadcrumb.category === 'console' &&
+      typeof breadcrumb.message === 'string' &&
+      breadcrumb.message.startsWith('[perf]')
+        ? null
+        : breadcrumb,
   });
 }
 

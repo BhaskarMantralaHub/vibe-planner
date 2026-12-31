@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import { perfStart, perfEnd } from '@/lib/perf';
 import { Text, Skeleton, EmptyState } from '@/components/ui';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { ChevronDown, Hand } from 'lucide-react';
@@ -116,6 +117,7 @@ export default function ChancesView() {
     const supabase = getSupabaseClient();
     if (!supabase) return; // surfaced as `error` below, derived not set
 
+    const perfToken = perfStart('chances:load');
     Promise.all([
       supabase
         .from('cricclubs_matches')
@@ -154,6 +156,10 @@ export default function ChancesView() {
         .select('season_id, player_id, left_at')
         .eq('team_id', currentTeamId),
     ]).then(([mch, bat, bowl, ros, sch, avl, spl]) => {
+      perfEnd('chances:load', perfToken, {
+        battingRows: bat.data?.length ?? 0,
+        bowlingRows: bowl.data?.length ?? 0,
+      });
       if (cancelled) return;
       const err = mch.error ?? bat.error ?? bowl.error ?? ros.error ?? sch.error;
       if (err) {

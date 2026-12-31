@@ -17,6 +17,7 @@ import type {
   PendingMember,
 } from '@/types/cricket';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
+import { perfStart, perfEnd } from '@/lib/perf';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { toast } from 'sonner';
@@ -285,6 +286,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     // open form and lose what was typed; TopProgressBar shows it instead.
     const hasData = lastLoadedAt !== null && lastLoadedTeamId === teamId;
     if (!hasData) set({ loading: true });
+    let perfToken: string | undefined;
     const ui = useUIStore.getState();
     ui.beginLoad();
     try {
@@ -292,6 +294,9 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     if (isCloudMode()) {
       const supabase = getSupabaseClient();
       if (!supabase) { set({ loading: false }); return; }
+      // Mark starts after the client guard so a missing client doesn't
+      // log a ~0ms sample that dilutes the baseline.
+      perfToken = perfStart('cricket:loadAll');
 
       /**
        * Season rosters are fetched as their own query rather than being added to
@@ -405,22 +410,26 @@ export const useCricketStore = create<CricketState>((set, get) => ({
       const hasMoreGallery = gallery.length === GALLERY_PAGE_SIZE;
       set({ players, seasons, seasonPlayers, expenses, splits, settlements, fees, sponsorships, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false, lastLoadedAt: Date.now(), lastLoadedTeamId: teamId });
     } else {
+      perfToken = perfStart('cricket:loadAll');
       const data = localLoad();
       const selectedSeasonId = resolveSeason(data.seasons, get().selectedSeasonId);
       set({ ...data, fees: [], selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false });
     }
     } finally {
+      perfEnd('cricket:loadAll', perfToken);
       ui.endLoad();
     }
   },
 
   loadMoments: async (userId: string) => {
     set({ loading: true });
+    let perfToken: string | undefined;
     const ui = useUIStore.getState();
     ui.beginLoad();
     try {
 
     if (!isCloudMode()) {
+      perfToken = perfStart('cricket:loadMoments');
       const data = localLoad();
       const selectedSeasonId = resolveSeason(data.seasons, get().selectedSeasonId);
       set({ ...data, fees: [], selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false });
@@ -429,6 +438,9 @@ export const useCricketStore = create<CricketState>((set, get) => ({
 
     const supabase = getSupabaseClient();
     if (!supabase) { set({ loading: false }); return; }
+    // Mark starts after the client guard so a missing client doesn't
+    // log a ~0ms sample that dilutes the baseline.
+    perfToken = perfStart('cricket:loadMoments');
 
     const teamId = getCurrentTeamId();
 
@@ -477,6 +489,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
 
     set({ players, seasons, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false });
     } finally {
+      perfEnd('cricket:loadMoments', perfToken);
       ui.endLoad();
     }
   },
