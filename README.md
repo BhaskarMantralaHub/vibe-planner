@@ -6,6 +6,27 @@ A personal productivity suite — fast, private, and self-hosted.
 [![Deployed on Cloudflare](https://img.shields.io/badge/Deployed%20on-Cloudflare%20Pages-orange)](https://pages.cloudflare.com)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org)
 
+## Cricket App — Screenshots
+
+The cricket team app (live at [viberstoolkit.com](https://viberstoolkit.com)) sits behind a login, so here's what it looks like inside. All captures below use **demo data** — player names and numbers are made up.
+
+<p>
+  <img src="./docs/screenshots/nav-tour.gif" width="270" alt="Tour: Home to Matches to Chances" />
+  <img src="./docs/screenshots/player-detail.gif" width="270" alt="Opening a player detail sheet from the batting leaderboard" />
+  <img src="./docs/screenshots/moments.gif" width="270" alt="Scrolling Moments and opening the photo viewer" />
+</p>
+
+*Home → Matches → Chances · Player detail from the Stats leaderboard · Moments feed and photo viewer*
+
+| | |
+|---|---|
+| <img src="./docs/screenshots/home.png" width="270" alt="Home" /> | <img src="./docs/screenshots/matches.png" width="270" alt="Matches" /> |
+| **Home** — season record, next-match countdown, last result, umpiring duty | **Matches** — fixtures, results and the next-match hero |
+| <img src="./docs/screenshots/chances.png" width="270" alt="Chances" /> | <img src="./docs/screenshots/league-stats.png" width="270" alt="League Stats" /> |
+| **Chances** — who got to play, bat and bowl, ranked by opportunity | **League Stats** — batting, bowling, all-round and fielding leaderboards |
+| <img src="./docs/screenshots/team.png" width="270" alt="Team" /> | <img src="./docs/screenshots/moments.png" width="270" alt="Moments" /> |
+| **Team** — the squad, with roles, jersey numbers and captain / vice-captain | **Moments** — the team's photo feed, with likes, comments and tags |
+
 ## Tools
 
 | Tool | Description |
