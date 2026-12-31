@@ -1349,6 +1349,12 @@ export default function MatchSchedule() {
   const seasonName = selectedSeason?.name ?? 'League Schedule';
 
   const [matches, setMatches] = useState<Match[]>([]);
+  /* Which season the rows currently in `matches` belong to — written by
+   * loadMatches and by the seed effect, read by the seed effect to decide
+   * whether the seed may apply. List LENGTH was the old proxy and it
+   * answers the wrong question on a season switch: the list is non-empty
+   * then, but it holds the PREVIOUS season's rows. */
+  const rowsSeasonRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   // Cricclubs scorecard URLs keyed by `${match_date}|${normalized_opponent}`.
   // Populated from cricclubs_matches so completed schedule cards can link to
@@ -1421,6 +1427,7 @@ export default function MatchSchedule() {
   /* ── Load matches from Supabase or localStorage ── */
   const loadMatches = useCallback(async () => {
     if (!isCloudMode()) {
+      rowsSeasonRef.current = selectedSeasonId;
       setMatches(localLoadMatches());
       setLoading(false);
       return;
@@ -1440,8 +1447,10 @@ export default function MatchSchedule() {
 
     if (error) {
       console.error('[schedule] load failed:', error);
+      rowsSeasonRef.current = selectedSeasonId;
       setMatches(localLoadMatches());
     } else {
+      rowsSeasonRef.current = selectedSeasonId;
       setMatches((data ?? []) as Match[]);
     }
     setLoading(false);
@@ -1459,16 +1468,27 @@ export default function MatchSchedule() {
    * still runs on every mount and replaces them with fresh rows, so
    * time/venue freshness is exactly as good as before the seed existed.
    * Before the migration, loadAll never writes the seed and this effect
-   * is a no-op. The prev-length guard keeps a later seed refresh from
-   * overwriting rows the fetch (or a menu edit) already put in place. */
+   * is a no-op.
+   *
+   * Whether the seed may apply is decided by rowsSeasonRef — the season
+   * the rows currently on screen belong to — never by list length. First
+   * mount: the ref is unset, so the seed applies. Season switch: the ref
+   * still names the OLD season, so the seed applies the NEW season's rows
+   * (a switch is exactly where a populated seed helps most). Once the
+   * fetch (or a menu edit) has put the selected season's rows in place,
+   * the ref matches and a later seed refresh must not overwrite them —
+   * and must not lift the loading gate either. The gate lifts only in
+   * the branch where the seed was actually applied. */
   const seededMatches = useCricketStore((s) => s.scheduleMatches);
   const seededTeamId = useCricketStore((s) => s.scheduleMatchesTeamId);
   useEffect(() => {
     if (!isCloudMode() || !selectedSeasonId) return;
     if (!currentTeamId || seededTeamId !== currentTeamId || seededMatches.length === 0) return;
+    if (rowsSeasonRef.current === selectedSeasonId) return;
     const rows = seededMatches.filter((m) => m.season_id === selectedSeasonId);
     if (rows.length === 0) return;
-    setMatches((prev) => (prev.length > 0 ? prev : (rows as Match[])));
+    rowsSeasonRef.current = selectedSeasonId;
+    setMatches(rows as Match[]);
     setLoading(false);
   }, [seededMatches, seededTeamId, selectedSeasonId, currentTeamId]);
 
