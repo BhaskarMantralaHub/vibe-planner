@@ -91,6 +91,42 @@ export type CricketSeason = {
   updated_at: string;
 };
 
+/**
+ * One row of `cricket_schedule_matches` — the team's fixture list, as the
+ * direct table queries return it (`select *`). The components render the
+ * narrower `Match` type from MatchSchedule.tsx; this is the raw row shape
+ * the store's dashboard-RPC seed carries (see scheduleMatches in
+ * cricket-store).
+ */
+export type CricketScheduleMatch = {
+  id: string;
+  season_id: string;
+  team_id: string;
+  opponent: string;
+  /** null = TBD (date not yet confirmed) — docs/schedule-tbd-date-migration.sql */
+  match_date: string | null;
+  match_time: string;
+  venue: string;
+  match_type: 'league' | 'practice' | 'semi_final' | 'final';
+  overs: number;
+  status: 'upcoming' | 'completed';
+  notes: string | null;
+  result: string | null;
+  team_score: string | null;
+  team_overs: string | null;
+  opponent_score: string | null;
+  opponent_overs: string | null;
+  result_summary: string | null;
+  is_home: boolean | null;
+  umpire: string | null;
+  cricclubs_fixture_id: number | null;
+  created_by: string | null;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CricketExpense = {
   id: string;
   user_id: string;

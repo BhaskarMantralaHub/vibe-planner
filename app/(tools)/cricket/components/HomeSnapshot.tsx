@@ -181,6 +181,28 @@ function useHomeMatches() {
     return () => { cancelled = true; };
   }, [selectedSeasonId]);
 
+  /* ── Seed from the dashboard RPC (perf plan step 3) ──
+   * Once migration 013 is applied, get_dashboard_data carries the team's
+   * schedule rows and loadAll stores them as a first-paint seed. When the
+   * seed is stamped with THIS team, paint the selected season's rows from
+   * it (and lift the ready gate) instead of waiting on the fetch above —
+   * which still runs on every mount and replaces them with fresh rows, so
+   * time/venue freshness is exactly as good as before the seed existed.
+   * Before the migration, loadAll never writes the seed and this effect
+   * is a no-op. The prev-length guard keeps a later seed refresh from
+   * overwriting rows the fetch (or the hero's ⋮ menu) already put in
+   * place. */
+  const seededMatches = useCricketStore((s) => s.scheduleMatches);
+  const seededTeamId = useCricketStore((s) => s.scheduleMatchesTeamId);
+  useEffect(() => {
+    if (!isCloudMode() || !selectedSeasonId) return;
+    if (!currentTeamId || seededTeamId !== currentTeamId || seededMatches.length === 0) return;
+    const rows = seededMatches.filter((m) => m.season_id === selectedSeasonId);
+    if (rows.length === 0) return;
+    setMatches((prev) => (prev.length > 0 ? prev : (rows as Match[])));
+    setReady(true);
+  }, [seededMatches, seededTeamId, selectedSeasonId, currentTeamId]);
+
   // Cricclubs metadata, keyed exactly as MatchSchedule keys it.
   useEffect(() => {
     if (!currentTeamId) return;

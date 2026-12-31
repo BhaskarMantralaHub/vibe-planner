@@ -2,6 +2,9 @@
 -- Performance: Consolidated Dashboard RPC
 -- Replaces 13 parallel queries with 1 round-trip
 -- Includes pending_members for team admins (per-team approval)
+-- Includes 'matches' (all of the team's schedule rows) since
+-- migration 013 — docs/migrations/013_dashboard_data_matches.sql
+-- carries the same function; keep the two in sync.
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION get_dashboard_data(
@@ -42,6 +45,10 @@ BEGIN
     'seasons', (
       SELECT COALESCE(json_agg(row ORDER BY row.year DESC), '[]'::json)
       FROM (SELECT * FROM cricket_seasons WHERE team_id = v_team_id) row
+    ),
+    'matches', (
+      SELECT COALESCE(json_agg(row ORDER BY row.match_date), '[]'::json)
+      FROM (SELECT * FROM cricket_schedule_matches WHERE team_id = v_team_id) row
     ),
     'expenses', (
       SELECT COALESCE(json_agg(row ORDER BY row.expense_date DESC), '[]'::json)

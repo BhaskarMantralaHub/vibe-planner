@@ -1451,6 +1451,27 @@ export default function MatchSchedule() {
     loadMatches();
   }, [loadMatches]);
 
+  /* ── Seed from the dashboard RPC (perf plan step 3) ──
+   * Once migration 013 is applied, get_dashboard_data carries the team's
+   * schedule rows and loadAll stores them as a first-paint seed. When the
+   * seed is stamped with THIS team, paint the selected season's rows from
+   * it immediately instead of sitting on the spinner — loadMatches above
+   * still runs on every mount and replaces them with fresh rows, so
+   * time/venue freshness is exactly as good as before the seed existed.
+   * Before the migration, loadAll never writes the seed and this effect
+   * is a no-op. The prev-length guard keeps a later seed refresh from
+   * overwriting rows the fetch (or a menu edit) already put in place. */
+  const seededMatches = useCricketStore((s) => s.scheduleMatches);
+  const seededTeamId = useCricketStore((s) => s.scheduleMatchesTeamId);
+  useEffect(() => {
+    if (!isCloudMode() || !selectedSeasonId) return;
+    if (!currentTeamId || seededTeamId !== currentTeamId || seededMatches.length === 0) return;
+    const rows = seededMatches.filter((m) => m.season_id === selectedSeasonId);
+    if (rows.length === 0) return;
+    setMatches((prev) => (prev.length > 0 ? prev : (rows as Match[])));
+    setLoading(false);
+  }, [seededMatches, seededTeamId, selectedSeasonId, currentTeamId]);
+
   // Fetch cricclubs metadata for this team and build a (date, opponent)
   // → CricclubsMeta lookup (scorecard URL + toss). Names normalize by
   // lowercasing + stripping the "MTCA " prefix since schedule entries may say
