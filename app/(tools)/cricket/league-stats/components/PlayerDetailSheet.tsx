@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { X, TrendingUp, Award, Calendar, History, Trophy, Percent } from 'lucide-react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import type { PlayerHistory } from '../lib/seasonAggregates';
-import { Drawer, DrawerHandle, DrawerTitle, DrawerHeader, DrawerBody, DrawerClose, Text, RollingNumber } from '@/components/ui';
+import { Drawer, DrawerHandle, DrawerTitle, DrawerHeader, DrawerBody, DrawerClose, Text, RollingNumber, Skeleton } from '@/components/ui';
 import PlayerAvatar from './PlayerAvatar';
 import Sparkline from './Sparkline';
 
@@ -73,6 +73,18 @@ export type PlayerDetailSheetProps = {
    * would be thirty-nine.
    */
   history?: PlayerHistory;
+  /**
+   * The unscoped rows `history` is computed from are still loading (League
+   * Stats fetches them as a background tier, after first paint). While
+   * true, the Season-by-season section renders a skeleton instead of
+   * nothing: computed from rows that have not landed, `history` has at
+   * most one season in it, so the section would be absent — and an absent
+   * section reads as "this player has only ever played one season", a
+   * confident wrong answer where a visible wait belongs. Distinct from
+   * `history` itself for exactly that reason: not-yet-known must not
+   * render as known-empty.
+   */
+  historyLoading?: boolean;
   /** Label of the season currently in force, shown above the stat tiles so a
    *  reader is never in doubt which period the big numbers describe. */
   scopeLabel?: string | null;
@@ -122,7 +134,7 @@ type Entry = { match_row_id: string; date: string | null; opponent: string; bat?
 export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.Element | null {
   const {
     open, onClose, context, player, battingInnings, bowlingInnings,
-    catchesByMatch, runoutsByMatch, matchLookup, history, scopeLabel, awards = [], chances,
+    catchesByMatch, runoutsByMatch, matchLookup, history, historyLoading, scopeLabel, awards = [], chances,
   } = props;
   const accent = ACCENT[context];
 
@@ -343,7 +355,20 @@ export default function PlayerDetailSheet(props: PlayerDetailSheetProps): JSX.El
           </div>
         )}
 
-        {showHistory && history && (
+        {historyLoading ? (
+          <div className="animate-card-rise" style={{ animationDelay: '360ms' }}>
+            <Section icon={<History className="h-4 w-4" style={{ color: accent }} />} title="Season by season">
+              {/* Skeleton, not absence — see the historyLoading prop. The
+                  section must visibly wait for the background tier rather
+                  than silently vanish until the unscoped rows land. */}
+              <div data-testid="season-history-loading" aria-busy="true" className="space-y-2 py-1">
+                <Skeleton className="h-4 w-3/4 rounded-md" />
+                <Skeleton className="h-4 w-full rounded-md" />
+                <Skeleton className="h-4 w-2/3 rounded-md" />
+              </div>
+            </Section>
+          </div>
+        ) : showHistory && history && (
           <div className="animate-card-rise" style={{ animationDelay: '360ms' }}>
             <Section icon={<History className="h-4 w-4" style={{ color: accent }} />} title="Season by season">
               <SeasonHistoryTable history={history} context={context} accent={accent} />

@@ -5,6 +5,10 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { perfStart, perfEnd } from '@/lib/perf';
+import {
+  fetchInnings,
+  inningsScopeForSeason,
+} from '../../lib/inningsQueries';
 import { Text, Skeleton, EmptyState } from '@/components/ui';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { ChevronDown, Hand } from 'lucide-react';
@@ -31,8 +35,12 @@ import {
  * the captain decides who is due.
  *
  * Data loading and season scoping deliberately mirror LeagueStatsView:
- * raw cricclubs rows filtered client-side by the selected season's
- * cricclubs_league_id (never by date), roster names from cricket_players.
+ * raw cricclubs rows are scoped SERVER-side by the selected season's
+ * cricclubs_league_id (never by date) via lib/inningsQueries, roster
+ * names from cricket_players. The client-side match-id filter below
+ * stays as the derivation over whichever rows the current scope fetched
+ * — a no-op over rows the server already scoped, and the mechanism that
+ * empties the list for a season whose league id is still null.
  *
  * Availability (the weekly poll) lives in cricket_availability, scoped to
  * the season through cricket_schedule_matches. The table may not exist yet
@@ -66,6 +74,11 @@ type SeasonPlayerRow = {
   left_at: string | null;
 };
 
+// Column lists for the raw innings tables (this page's narrower read of
+// the same tables LeagueStatsView reads in full).
+const BATTING_INNINGS_COLUMNS = 'match_row_id, player_id, runs, balls, not_out, did_not_bat, batting_position';
+const BOWLING_INNINGS_COLUMNS = 'match_row_id, player_id, overs, runs, wickets';
+
 
 /** "Oct 11" — same short form the player sheet's timeline uses. */
 function formatLineDate(date: string | null): string {
@@ -81,10 +94,21 @@ export default function ChancesView() {
   const loadSeasons = useCricketStore((s) => s.loadSeasons);
   const seasons = useCricketStore((s) => s.seasons);
   const selectedSeasonId = useCricketStore((s) => s.selectedSeasonId);
+  /** The season selection is only knowable once loadSeasons settles (it
+   *  early-returns when seasons are already in the store). The innings
+   *  effect waits for this flag: before it, an unresolved selection reads
+   *  as "no season", and fetching the career scope first would download
+   *  every innings row only to discard them for the scoped refetch — the
+   *  exact download the server-side scoping exists to remove. */
+  const [seasonsReady, setSeasonsReady] = useState(false);
   useEffect(() => {
+    let live = true;
     loadSeasons().catch(() => {
       // Non-fatal — the selector just stays as "No seasons" until retry.
+    }).finally(() => {
+      if (live) setSeasonsReady(true);
     });
+    return () => { live = false; };
   }, [loadSeasons]);
 
   // Keyed to the load it came from: an error from a previous team/reload
@@ -95,8 +119,16 @@ export default function ChancesView() {
   // effect never writes state synchronously.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [matchesAll, setMatchesAll] = useState<MatchRow[]>([]);
+  // Innings rows for the CURRENT scope, server-filtered (see the innings
+  // effect below). The `All` in the name predates server-side scoping: in
+  // a season scope these are one season's rows, not the team's history.
   const [battingAll, setBattingAll] = useState<ChanceBattingRow[]>([]);
   const [bowlingAll, setBowlingAll] = useState<ChanceBowlingRow[]>([]);
+  /** Scope key (`team:reload:scope`) the innings rows above belong to —
+   *  the `loadedFor` discipline extended with the season scope, because
+   *  the innings tier re-fetches on a season switch while the core tier
+   *  does not. */
+  const [inningsFor, setInningsFor] = useState<string | null>(null);
   const [roster, setRoster] = useState<{ id: string; name: string }[]>([]);
   const [scheduleAll, setScheduleAll] = useState<ScheduleRow[]>([]);
   const [availabilityAll, setAvailabilityAll] = useState<AvailabilityDbRow[]>([]);
@@ -107,9 +139,12 @@ export default function ChancesView() {
   const clientError = currentTeamId && !getSupabaseClient()
     ? 'Supabase client unavailable'
     : null;
-  const shownError = (error && error.key === loadKey ? error.message : null) ?? clientError;
-  const loading = loadKey !== null && loadedFor !== loadKey && !shownError;
+  // `shownError` and `loading` are derived further down, next to the
+  // innings scope: both tiers (core + innings) feed them now.
 
+  // Core tier — everything except the innings rows. Season-agnostic, so it
+  // loads once per (team, reload); the innings tier below is the one that
+  // re-fires on a season switch.
   useEffect(() => {
     if (!currentTeamId) return;
     let cancelled = false;
@@ -122,14 +157,6 @@ export default function ChancesView() {
       supabase
         .from('cricclubs_matches')
         .select('id, cricclubs_league_id, match_date, team_a, team_b, winner_team, result_text')
-        .eq('team_id', currentTeamId),
-      supabase
-        .from('cricclubs_batting')
-        .select('match_row_id, player_id, runs, balls, not_out, did_not_bat, batting_position')
-        .eq('team_id', currentTeamId),
-      supabase
-        .from('cricclubs_bowling')
-        .select('match_row_id, player_id, overs, runs, wickets')
         .eq('team_id', currentTeamId),
       supabase
         .from('cricket_players')
@@ -155,20 +182,15 @@ export default function ChancesView() {
         .from('cricket_season_players')
         .select('season_id, player_id, left_at')
         .eq('team_id', currentTeamId),
-    ]).then(([mch, bat, bowl, ros, sch, avl, spl]) => {
-      perfEnd('chances:load', perfToken, {
-        battingRows: bat.data?.length ?? 0,
-        bowlingRows: bowl.data?.length ?? 0,
-      });
+    ]).then(([mch, ros, sch, avl, spl]) => {
+      perfEnd('chances:load', perfToken, { matches: mch.data?.length ?? 0 });
       if (cancelled) return;
-      const err = mch.error ?? bat.error ?? bowl.error ?? ros.error ?? sch.error;
+      const err = mch.error ?? ros.error ?? sch.error;
       if (err) {
         setError({ key: `${currentTeamId}:${reloadKey}`, message: err.message });
         return;
       }
       setMatchesAll((mch.data ?? []) as MatchRow[]);
-      setBattingAll((bat.data ?? []) as ChanceBattingRow[]);
-      setBowlingAll((bowl.data ?? []) as ChanceBowlingRow[]);
       setRoster((ros.data ?? []) as { id: string; name: string }[]);
       setScheduleAll((sch.data ?? []) as ScheduleRow[]);
       setAvailabilityAll(avl.error ? [] : ((avl.data ?? []) as AvailabilityDbRow[]));
@@ -190,6 +212,60 @@ export default function ChancesView() {
     },
     [season, matchesAll],
   );
+
+  /* The innings tier's scope, via the shared mapping — the same three
+   * states as LeagueStatsView. `inningsKey` folds the scope into the load
+   * key, so a season switch marks the innings tier stale (the page
+   * skeletons) while the core tier's data stays valid. */
+  const inningsScope = useMemo(() => inningsScopeForSeason(season), [season]);
+  const inningsKey = loadKey === null
+    ? null
+    : inningsScope.kind === 'season'
+      ? `${loadKey}|season:${inningsScope.leagueId}`
+      : `${loadKey}|${inningsScope.kind}`;
+  /** Innings rows for the current scope are on screen — or, for the empty
+   *  scope, are defined to be none: no fetch ever runs for it, and the
+   *  derivations below filter the previous scope's rows to the empty set. */
+  const inningsReady = inningsScope.kind === 'empty' || inningsFor === inningsKey;
+  const shownError = (error && (error.key === loadKey || error.key === inningsKey) ? error.message : null) ?? clientError;
+  const loading = loadKey !== null && (loadedFor !== loadKey || !inningsReady) && !shownError;
+
+  // Innings tier — the raw batting/bowling rows, scoped SERVER-side by the
+  // selected season's league id (lib/inningsQueries). A separate effect
+  // from the core load because the scope is only knowable once the season
+  // selection settles, and because it re-fires when the selection changes.
+  // The `empty` scope never reaches the network.
+  useEffect(() => {
+    if (!currentTeamId || !seasonsReady || !inningsKey) return;
+    if (inningsScope.kind === 'empty') return;
+    if (inningsFor === inningsKey) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return; // surfaced as `error` above, derived not set
+    let cancelled = false;
+    const key = inningsKey;
+    const scope = inningsScope;
+    const perfToken = perfStart('chances:innings');
+    Promise.all([
+      fetchInnings<ChanceBattingRow>(supabase, 'cricclubs_batting', BATTING_INNINGS_COLUMNS, currentTeamId, scope),
+      fetchInnings<ChanceBowlingRow>(supabase, 'cricclubs_bowling', BOWLING_INNINGS_COLUMNS, currentTeamId, scope),
+    ]).then(([bat, bowl]) => {
+      perfEnd('chances:innings', perfToken, {
+        scope: scope.kind,
+        battingRows: bat.data?.length ?? 0,
+        bowlingRows: bowl.data?.length ?? 0,
+      });
+      if (cancelled) return;
+      const err = bat.error ?? bowl.error;
+      if (err) {
+        setError({ key, message: err.message });
+        return;
+      }
+      setBattingAll(bat.data ?? []);
+      setBowlingAll(bowl.data ?? []);
+      setInningsFor(key);
+    });
+    return () => { cancelled = true; };
+  }, [currentTeamId, seasonsReady, inningsKey, inningsScope, inningsFor]);
 
   // No-result/cancelled fixtures are rows in cricclubs_matches too, but
   // nobody got a chance in them (Dec 5 vs Asuras) — the summary counts
