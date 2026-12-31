@@ -188,9 +188,9 @@ describe('loadAll (cloud)', () => {
   });
 
   /**
-   * Regression: a stale revalidation (tab regains focus after 30s) set
-   * loading=true, the page swapped to its skeleton and unmounted an open
-   * New Split form, losing everything typed into it.
+   * Regression: a stale revalidation (tab regains focus after the
+   * freshness window) set loading=true, the page swapped to its skeleton
+   * and unmounted an open New Split form, losing everything typed into it.
    */
   it('does not blank the page when revalidating data already on screen', async () => {
     configureFrom({ cricket_players: PLAYERS, cricket_seasons: SEASONS });
@@ -198,8 +198,8 @@ describe('loadAll (cloud)', () => {
     await useCricketStore.getState().loadAll(ADMIN_USER.id);
     expect(useCricketStore.getState().loading).toBe(false);
 
-    // Step 2: age the data past the 30s freshness window
-    useCricketStore.setState({ lastLoadedAt: Date.now() - 60_000 });
+    // Step 2: age the data past the 3-minute freshness window
+    useCricketStore.setState({ lastLoadedAt: Date.now() - 240_000 });
 
     // Step 3: record every loading value the revalidation writes
     const seen: boolean[] = [];

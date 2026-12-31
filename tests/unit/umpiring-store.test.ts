@@ -943,3 +943,50 @@ describe('loadDuties', () => {
     expect(target).toBe(1);
   });
 });
+
+/* ══════════════════════════════════════════════════════════════════════
+ * loadDuties — TTL guard (step 1 of the data-loading performance plan)
+ * ════════════════════════════════════════════════════════════════════ */
+describe('loadDuties — TTL guard', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fromCalls = () => (mockSupabase.from as any).mock.calls.length as number;
+
+  it('skips the refetch while the season is fresh', async () => {
+    await useUmpiringStore.getState().loadDuties('season-1');
+    const afterFirst = fromCalls();
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(useUmpiringStore.getState().loadedAtBySeasonId.has('season-1')).toBe(true);
+
+    await useUmpiringStore.getState().loadDuties('season-1');
+    expect(fromCalls()).toBe(afterFirst);
+    // A skip is not a load: the progress bar never fired either.
+    expect(useUIStore.getState().inflightCount).toBe(0);
+  });
+
+  it('still loads a different season', async () => {
+    await useUmpiringStore.getState().loadDuties('season-1');
+    const afterFirst = fromCalls();
+
+    await useUmpiringStore.getState().loadDuties('season-2');
+    expect(fromCalls()).toBeGreaterThan(afterFirst);
+  });
+
+  it('refetches once the season is stale', async () => {
+    await useUmpiringStore.getState().loadDuties('season-1');
+    const afterFirst = fromCalls();
+
+    useUmpiringStore.setState({
+      loadedAtBySeasonId: new Map([['season-1', Date.now() - 180_001]]),
+    });
+    await useUmpiringStore.getState().loadDuties('season-1');
+    expect(fromCalls()).toBeGreaterThan(afterFirst);
+  });
+
+  it('force bypasses the guard (post-write refetches rely on it)', async () => {
+    await useUmpiringStore.getState().loadDuties('season-1');
+    const afterFirst = fromCalls();
+
+    await useUmpiringStore.getState().loadDuties('season-1', true);
+    expect(fromCalls()).toBeGreaterThan(afterFirst);
+  });
+});

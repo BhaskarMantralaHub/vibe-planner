@@ -34,6 +34,7 @@ interface SplitsState {
   settlements: CricketSplitSettlement[];
   loading: boolean;
   loadedSeasonIds: Set<string>;
+  loadedAtBySeasonId: Map<string, number>;
 
   // UI state
   showSplitForm: boolean;
@@ -42,7 +43,7 @@ interface SplitsState {
   editingSplitId: string | null;
 
   // Actions
-  loadSplits: (seasonId: string) => Promise<void>;
+  loadSplits: (seasonId: string, forceRefresh?: boolean) => Promise<void>;
   addSplit: (
     userId: string,
     seasonId: string,
@@ -74,18 +75,26 @@ export const useSplitsStore = create<SplitsState>((set, get) => ({
   settlements: [],
   loading: false,
   loadedSeasonIds: new Set<string>(),
+  loadedAtBySeasonId: new Map<string, number>(),
 
   showSplitForm: false,
   showSettleForm: false,
   settleTarget: null,
   editingSplitId: null,
 
-  loadSplits: async (seasonId: string) => {
+  loadSplits: async (seasonId: string, forceRefresh = false) => {
     if (!isCloudMode()) return;
     const supabase = getSupabaseClient();
     if (!supabase) return;
     const teamId = getCurrentTeamId();
     if (!teamId) return;
+
+    // Skip if this season was loaded within the TTL (unless forced, e.g.
+    // the manual Refresh button). A skip is not a load — no skeleton, no
+    // progress bar, no perf sample.
+    const STALE_MS = 180_000; // 3 minutes — same TTL as cricket-store
+    const loadedAt = get().loadedAtBySeasonId.get(seasonId);
+    if (!forceRefresh && loadedAt !== undefined && Date.now() - loadedAt < STALE_MS) return;
 
     // Only show skeleton on first-ever load for this season. Subsequent revisits refetch silently
     // (but the global TopProgressBar still shows so users know data is in flight).
@@ -115,12 +124,16 @@ export const useSplitsStore = create<SplitsState>((set, get) => ({
       const nextLoadedSeasonIds = new Set(get().loadedSeasonIds);
       nextLoadedSeasonIds.add(seasonId);
 
+      const nextLoadedAtBySeasonId = new Map(get().loadedAtBySeasonId);
+      nextLoadedAtBySeasonId.set(seasonId, Date.now());
+
       set({
         splits: loadedSplits,
         shares: (sharesRes.data ?? []) as CricketSplitShare[],
         settlements: (settlementsRes.data ?? []) as CricketSplitSettlement[],
         loading: false,
         loadedSeasonIds: nextLoadedSeasonIds,
+        loadedAtBySeasonId: nextLoadedAtBySeasonId,
       });
     } finally {
       perfEnd('splits:loadSplits', perfToken, { splits: splitCount });
