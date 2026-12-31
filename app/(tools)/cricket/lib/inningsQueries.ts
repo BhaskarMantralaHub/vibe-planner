@@ -34,8 +34,22 @@
  */
 
 import { getSupabaseClient } from '@/lib/supabase/client';
+import { Sentry } from '@/lib/sentry';
 
 type SupabaseClient = NonNullable<ReturnType<typeof getSupabaseClient>>;
+
+/**
+ * PostgREST caps every response at this many rows (the project's
+ * `max-rows` default) and truncates SILENTLY — no error, no flag in the
+ * response. A fetch returning exactly the cap is therefore never a real
+ * answer: the table holds at least that many rows and the tail is
+ * missing. The career (unscoped) fetch is the exposed one — batting is
+ * ~495 rows today and reaches the cap in roughly two seasons, after
+ * which career figures would go quietly wrong (the parity test cannot
+ * catch it: it runs over literal arrays, never a real response). If the
+ * project's max-rows setting is ever raised, raise this with it.
+ */
+export const POSTGREST_MAX_ROWS = 1000;
 
 export type InningsScope =
   | { kind: 'career' }
@@ -84,6 +98,17 @@ export async function fetchInnings<Row>(
 
   const { data, error } = await query;
   if (error) return { data: null, error };
+
+  if ((data ?? []).length === POSTGREST_MAX_ROWS) {
+    // Exactly at the cap = truncated, near-certainly (see the constant).
+    // Report it per table — the cap applies per fetch, so batting can be
+    // truncated while bowling is whole — but still return the rows:
+    // partial data beats none, as long as it doesn't go quietly wrong.
+    Sentry.captureMessage(
+      `fetchInnings: ${table} returned exactly ${POSTGREST_MAX_ROWS} rows (the PostgREST cap) — the result is probably truncated`,
+      'warning',
+    );
+  }
 
   const rows = (data ?? []).map((row: unknown) => {
     if (row && typeof row === 'object' && 'cricclubs_matches' in row) {

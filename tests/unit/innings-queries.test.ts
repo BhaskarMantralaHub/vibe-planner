@@ -1,10 +1,19 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMockSupabaseClient, mockTableData } from '../mocks/supabase';
 import {
   fetchInnings,
   inningsScopeForSeason,
+  POSTGREST_MAX_ROWS,
 } from '@/app/(tools)/cricket/lib/inningsQueries';
+import { Sentry } from '@/lib/sentry';
 import type { getSupabaseClient } from '@/lib/supabase/client';
+
+// No repo test mocks Sentry yet; mock the lib/sentry module (the repo's
+// Sentry home) so the truncation alert can be asserted without a DSN.
+vi.mock('@/lib/sentry', () => ({
+  Sentry: { captureMessage: vi.fn() },
+}));
+const captureMessage = Sentry.captureMessage as ReturnType<typeof vi.fn>;
 
 /**
  * The innings scoping mechanism (step 2 of the performance plan): the
@@ -109,5 +118,52 @@ describe('fetchInnings', () => {
     for (const call of (builder.eq as ReturnType<typeof vi.fn>).mock.calls) {
       expect(call[1]).not.toBeNull();
     }
+  });
+});
+
+describe('fetchInnings — PostgREST truncation alert', () => {
+  // PostgREST truncates silently at the cap, so exactly-at-cap is the
+  // only detectable signature. Career batting (~495 rows today) reaches
+  // it first; the alert is what stops the career figures going quietly
+  // wrong when it does.
+  const manyRows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ match_row_id: `m${i}`, player_id: 'p1', runs: 1 }));
+
+  beforeEach(() => {
+    captureMessage.mockClear();
+  });
+
+  it('reports to Sentry when a batting fetch returns exactly the cap', async () => {
+    const client = createMockSupabaseClient();
+    mockTableData(client, 'cricclubs_batting', manyRows(POSTGREST_MAX_ROWS));
+
+    const res = await fetchInnings(asClient(client), 'cricclubs_batting', COLUMNS, 't1', { kind: 'career' });
+
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(captureMessage.mock.calls[0]![0]).toContain('cricclubs_batting');
+    expect(captureMessage.mock.calls[0]![0]).toContain('truncated');
+    // Reporting only — the rows are returned untouched.
+    expect(res.error).toBeNull();
+    expect(res.data).toHaveLength(POSTGREST_MAX_ROWS);
+  });
+
+  it('reports per table — a capped bowling fetch names cricclubs_bowling', async () => {
+    const client = createMockSupabaseClient();
+    mockTableData(client, 'cricclubs_bowling', manyRows(POSTGREST_MAX_ROWS));
+
+    await fetchInnings(asClient(client), 'cricclubs_bowling', COLUMNS, 't1', { kind: 'career' });
+
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(captureMessage.mock.calls[0]![0]).toContain('cricclubs_bowling');
+  });
+
+  it('stays silent below the cap', async () => {
+    const client = createMockSupabaseClient();
+    mockTableData(client, 'cricclubs_batting', manyRows(POSTGREST_MAX_ROWS - 1));
+
+    const res = await fetchInnings(asClient(client), 'cricclubs_batting', COLUMNS, 't1', { kind: 'career' });
+
+    expect(captureMessage).not.toHaveBeenCalled();
+    expect(res.data).toHaveLength(POSTGREST_MAX_ROWS - 1);
   });
 });
