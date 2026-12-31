@@ -3,6 +3,7 @@ import type {
   CricketPlayer,
   CricketSeason,
   CricketSeasonPlayer,
+  CricketScheduleMatch,
   CricketExpense,
   CricketExpenseSplit,
   CricketSettlement,
@@ -125,6 +126,15 @@ interface CricketState {
   /** Per-season rosters. Loaded for every season of the team, not just the
    *  selected one, so a player sheet can show their whole history. */
   seasonPlayers: CricketSeasonPlayer[];
+  /** Schedule rows seeded by get_dashboard_data's 'matches' key (perf plan
+   *  step 3, migration 013). Written ONLY when the RPC response carries the
+   *  key — before the migration is applied the key is absent and this pair
+   *  keeps its initial value, so consumers fall back to their own fetches
+   *  exactly as before. A first-paint seed only: MatchSchedule and Home
+   *  revalidate with their own per-mount fetches, so match time/venue never
+   *  live on loadAll's 180s TTL as their only freshness path. */
+  scheduleMatches: CricketScheduleMatch[];
+  scheduleMatchesTeamId: string | null;
   expenses: CricketExpense[];
   splits: CricketExpenseSplit[];
   settlements: CricketSettlement[];
@@ -245,6 +255,8 @@ export const useCricketStore = create<CricketState>((set, get) => ({
   players: [],
   seasons: [],
   seasonPlayers: [],
+  scheduleMatches: [],
+  scheduleMatchesTeamId: null,
   expenses: [],
   splits: [],
   settlements: [],
@@ -334,6 +346,11 @@ export const useCricketStore = create<CricketState>((set, get) => ({
         galleryComments: GalleryComment[], galleryLikes: GalleryLike[],
         commentReactions: CommentReaction[], notifications: GalleryNotification[];
 
+      // Perf plan step 3: the schedule seed, set only in the RPC branch
+      // below and only when the response carries the 'matches' key. Null
+      // (fallback path, or key absent) leaves the store pair untouched.
+      let scheduleSeed: { scheduleMatches: CricketScheduleMatch[]; scheduleMatchesTeamId: string | null } | null = null;
+
       if (!rpcError && dashboard) {
         // RPC succeeded — parse single JSON response
         const d = dashboard as Record<string, unknown[]>;
@@ -355,6 +372,17 @@ export const useCricketStore = create<CricketState>((set, get) => ({
         const signedUpEmails = (d.signed_up_emails ?? []) as string[];
         const pendingMembers = (d.pending_members ?? []) as PendingMember[];
         set({ adminUserIds, signedUpEmails, pendingMembers });
+        // Migration 013 adds a 'matches' key (all of the team's schedule
+        // rows, ordered by match_date). Write the seed pair ONLY when the
+        // key is present: before the migration is applied it is absent,
+        // and the pair must stay untouched so MatchSchedule / Home keep
+        // using their own per-mount fetches exactly as before.
+        if ('matches' in d) {
+          scheduleSeed = {
+            scheduleMatches: (d.matches ?? []) as CricketScheduleMatch[],
+            scheduleMatchesTeamId: teamId,
+          };
+        }
       } else {
         // Fallback: parallel queries (RPC not deployed yet or failed)
         if (rpcError) console.warn('[cricket] RPC fallback — get_dashboard_data failed:', rpcError.message);
@@ -412,7 +440,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
 
       const selectedSeasonId = resolveSeason(seasons, get().selectedSeasonId);
       const hasMoreGallery = gallery.length === GALLERY_PAGE_SIZE;
-      set({ players, seasons, seasonPlayers, expenses, splits, settlements, fees, sponsorships, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false, lastLoadedAt: Date.now(), lastLoadedTeamId: teamId });
+      set({ players, seasons, seasonPlayers, ...(scheduleSeed ?? {}), expenses, splits, settlements, fees, sponsorships, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false, lastLoadedAt: Date.now(), lastLoadedTeamId: teamId });
     } else {
       perfToken = perfStart('cricket:loadAll');
       const data = localLoad();

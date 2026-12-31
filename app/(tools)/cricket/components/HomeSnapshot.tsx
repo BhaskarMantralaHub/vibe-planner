@@ -149,6 +149,12 @@ function useHomeMatches() {
   const selectedSeasonId = useCricketStore((s) => s.selectedSeasonId);
   const [matches, setMatches] = useState<Match[]>([]);
   const [ready, setReady] = useState(false);
+  /* Which season the rows currently in `matches` belong to — written by
+   * the fetch below and by the seed effect, read by the seed effect to
+   * decide whether the seed may apply. List LENGTH was the old proxy and
+   * it answers the wrong question on a season switch: the list is
+   * non-empty then, but it holds the PREVIOUS season's rows. */
+  const rowsSeasonRef = useRef<string | null>(null);
   const [cricclubsLookup, setCricclubsLookup] = useState<Map<string, CricclubsMeta>>(new Map());
   const [performersByMatchId, setPerformersByMatchId] = useState<Map<string, MatchPerformer[]>>(new Map());
 
@@ -159,7 +165,10 @@ function useHomeMatches() {
       if (!isCloudMode()) {
         try {
           const raw = localStorage.getItem('cricket_schedule_matches');
-          if (!cancelled) setMatches(raw ? (JSON.parse(raw) as Match[]) : []);
+          if (!cancelled) {
+            rowsSeasonRef.current = selectedSeasonId;
+            setMatches(raw ? (JSON.parse(raw) as Match[]) : []);
+          }
         } catch {
           if (!cancelled) setMatches([]);
         }
@@ -175,11 +184,49 @@ function useHomeMatches() {
         .eq('season_id', selectedSeasonId)
         .order('match_date', { ascending: true });
       if (cancelled) return;
-      if (!error && data) setMatches(data as Match[]);
+      if (!error && data) {
+        rowsSeasonRef.current = selectedSeasonId;
+        setMatches(data as Match[]);
+      }
       setReady(true);
     })();
     return () => { cancelled = true; };
   }, [selectedSeasonId]);
+
+  /* ── Seed from the dashboard RPC (perf plan step 3) ──
+   * Once migration 013 is applied, get_dashboard_data carries the team's
+   * schedule rows and loadAll stores them as a first-paint seed. When the
+   * seed is stamped with THIS team, paint the selected season's rows from
+   * it (and lift the ready gate) instead of waiting on the fetch above —
+   * which still runs on every mount and replaces them with fresh rows, so
+   * time/venue freshness is exactly as good as before the seed existed.
+   * Before the migration, loadAll never writes the seed and this effect
+   * is a no-op.
+   *
+   * Whether the seed may apply is decided by rowsSeasonRef — the season
+   * the rows currently on screen belong to — never by list length. First
+   * mount: the ref is unset, so the seed applies. Season switch: the ref
+   * still names the OLD season, so the seed applies the NEW season's rows
+   * and lifts the gate with the correct rows already in place. Once the
+   * fetch (or the hero's ⋮ menu) has put the selected season's rows in
+   * place, the ref matches and a later seed refresh must not overwrite
+   * them — and must not touch the gate either: on a switch the fetch
+   * effect has just re-closed it, and lifting it over the previous
+   * season's rows would flash a wrong W/L record and next-match hero
+   * under the new season's pill. The gate lifts only in the branch where
+   * the seed was actually applied. */
+  const seededMatches = useCricketStore((s) => s.scheduleMatches);
+  const seededTeamId = useCricketStore((s) => s.scheduleMatchesTeamId);
+  useEffect(() => {
+    if (!isCloudMode() || !selectedSeasonId) return;
+    if (!currentTeamId || seededTeamId !== currentTeamId || seededMatches.length === 0) return;
+    if (rowsSeasonRef.current === selectedSeasonId) return;
+    const rows = seededMatches.filter((m) => m.season_id === selectedSeasonId);
+    if (rows.length === 0) return;
+    rowsSeasonRef.current = selectedSeasonId;
+    setMatches(rows as Match[]);
+    setReady(true);
+  }, [seededMatches, seededTeamId, selectedSeasonId, currentTeamId]);
 
   // Cricclubs metadata, keyed exactly as MatchSchedule keys it.
   useEffect(() => {
