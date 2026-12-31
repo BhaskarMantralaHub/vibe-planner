@@ -13,6 +13,7 @@ import { MdSportsCricket, MdScoreboard } from 'react-icons/md';
 import UmpireIcon from '@/components/icons/UmpireIcon';
 import { toast } from 'sonner';
 import { buildSquadPollText, buildMatchReminderText } from '@/lib/duty-share';
+import { perfStart, perfEnd } from '@/lib/perf';
 import { computeMatchPerformers } from '../lib/match-performers';
 import PlayerAvatar from '../league-stats/components/PlayerAvatar';
 import SeasonRecord, { seasonRecordFromCompleted } from './SeasonRecord';
@@ -1429,11 +1430,13 @@ export default function MatchSchedule() {
     const supabase = getSupabaseClient();
     if (!supabase) { setLoading(false); return; }
 
+    const perfToken = perfStart('schedule:loadMatches');
     const { data, error } = await supabase
       .from('cricket_schedule_matches')
       .select('*')
       .eq('season_id', selectedSeasonId)
       .order('match_date', { ascending: true });
+    perfEnd('schedule:loadMatches', perfToken, { matches: data?.length ?? 0 });
 
     if (error) {
       console.error('[schedule] load failed:', error);

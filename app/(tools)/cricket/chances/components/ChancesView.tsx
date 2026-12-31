@@ -117,7 +117,7 @@ export default function ChancesView() {
     const supabase = getSupabaseClient();
     if (!supabase) return; // surfaced as `error` below, derived not set
 
-    perfStart('chances:load');
+    const perfToken = perfStart('chances:load');
     Promise.all([
       supabase
         .from('cricclubs_matches')
@@ -156,7 +156,7 @@ export default function ChancesView() {
         .select('season_id, player_id, left_at')
         .eq('team_id', currentTeamId),
     ]).then(([mch, bat, bowl, ros, sch, avl, spl]) => {
-      perfEnd('chances:load', {
+      perfEnd('chances:load', perfToken, {
         battingRows: bat.data?.length ?? 0,
         bowlingRows: bowl.data?.length ?? 0,
       });

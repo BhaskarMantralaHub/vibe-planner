@@ -7,6 +7,7 @@ import type {
   DutyClaimResult,
 } from '@/types/cricket';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
+import { perfStart, perfEnd } from '@/lib/perf';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { toast } from 'sonner';
@@ -250,6 +251,8 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
     // while TopProgressBar still signals work in flight.
     if (!get().loadedSeasonIds.has(seasonId)) set({ loading: true });
 
+    const perfToken = perfStart('umpiring:loadDuties');
+    let dutyCount = 0;
     const ui = useUIStore.getState();
     ui.beginLoad();
     try {
@@ -266,6 +269,8 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
           .eq('season_id', seasonId)
           .maybeSingle(),
       ]);
+
+      dutyCount = dutiesRes.data?.length ?? 0;
 
       if (dutiesRes.error) {
         console.error('[umpiring] loadDuties failed:', dutiesRes.error);
@@ -284,6 +289,7 @@ export const useUmpiringStore = create<UmpiringState>((set, get) => ({
         loadedSeasonIds: nextLoaded,
       });
     } finally {
+      perfEnd('umpiring:loadDuties', perfToken, { duties: dutyCount });
       ui.endLoad();
     }
   },

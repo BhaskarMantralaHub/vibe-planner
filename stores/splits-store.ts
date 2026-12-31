@@ -5,6 +5,7 @@ import type {
   CricketSplitSettlement,
 } from '@/types/cricket';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
+import { perfStart, perfEnd } from '@/lib/perf';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { toast } from 'sonner';
@@ -91,6 +92,8 @@ export const useSplitsStore = create<SplitsState>((set, get) => ({
     const alreadyLoaded = get().loadedSeasonIds.has(seasonId);
     if (!alreadyLoaded) set({ loading: true });
 
+    const perfToken = perfStart('splits:loadSplits');
+    let splitCount = 0;
     const ui = useUIStore.getState();
     ui.beginLoad();
     try {
@@ -101,6 +104,7 @@ export const useSplitsStore = create<SplitsState>((set, get) => ({
       ]);
 
       const loadedSplits = (splitsRes.data ?? []) as CricketSplit[];
+      splitCount = loadedSplits.length;
       const splitIds = loadedSplits.map((s) => s.id);
 
       // Only fetch shares for splits we loaded — never fetch unscoped
@@ -119,6 +123,7 @@ export const useSplitsStore = create<SplitsState>((set, get) => ({
         loadedSeasonIds: nextLoadedSeasonIds,
       });
     } finally {
+      perfEnd('splits:loadSplits', perfToken, { splits: splitCount });
       ui.endLoad();
     }
   },
