@@ -17,6 +17,7 @@ import type {
   PendingMember,
 } from '@/types/cricket';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
+import { perfStart, perfEnd } from '@/lib/perf';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { toast } from 'sonner';
@@ -285,6 +286,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     // open form and lose what was typed; TopProgressBar shows it instead.
     const hasData = lastLoadedAt !== null && lastLoadedTeamId === teamId;
     if (!hasData) set({ loading: true });
+    perfStart('cricket:loadAll');
     const ui = useUIStore.getState();
     ui.beginLoad();
     try {
@@ -410,12 +412,14 @@ export const useCricketStore = create<CricketState>((set, get) => ({
       set({ ...data, fees: [], selectedSeasonId, hasMoreGallery: false, galleryOffset: 0, loading: false });
     }
     } finally {
+      perfEnd('cricket:loadAll');
       ui.endLoad();
     }
   },
 
   loadMoments: async (userId: string) => {
     set({ loading: true });
+    perfStart('cricket:loadMoments');
     const ui = useUIStore.getState();
     ui.beginLoad();
     try {
@@ -477,6 +481,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
 
     set({ players, seasons, gallery, galleryTags, galleryComments, galleryLikes, commentReactions, notifications, selectedSeasonId, hasMoreGallery, galleryOffset: gallery.length, loading: false });
     } finally {
+      perfEnd('cricket:loadMoments');
       ui.endLoad();
     }
   },

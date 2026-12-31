@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { useAuthStore } from '@/stores/auth-store';
 import { useCricketStore } from '@/stores/cricket-store';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import { perfStart, perfEnd } from '@/lib/perf';
 import {
   Text,
   Skeleton,
@@ -456,6 +457,7 @@ export default function LeagueStatsView() {
     }
 
     // Fast tier — season aggregates, matches, roster (all small views/tables).
+    perfStart('league-stats:fast-tier');
     Promise.all([
       supabase.from('cricclubs_batting_season').select('*').eq('team_id', currentTeamId),
       supabase.from('cricclubs_bowling_season').select('*').eq('team_id', currentTeamId),
@@ -470,6 +472,7 @@ export default function LeagueStatsView() {
         .eq('team_id', currentTeamId)
         .eq('is_active', true),
     ]).then(([bat, bowl, mch, ros]) => {
+      perfEnd('league-stats:fast-tier', { matches: mch.data?.length ?? 0 });
       if (cancelled) return;
       const err = bat.error ?? bowl.error ?? mch.error ?? ros.error;
       if (err) {
@@ -486,6 +489,7 @@ export default function LeagueStatsView() {
 
     // Slow tier — raw per-innings rows for drilldowns + catches/all-rounders.
     // Fires concurrently; UI fills in when ready without blocking first paint.
+    perfStart('league-stats:raw-innings');
     Promise.all([
       supabase
         .from('cricclubs_batting')
@@ -503,6 +507,10 @@ export default function LeagueStatsView() {
         )
         .eq('team_id', currentTeamId),
     ]).then(([batm, bowm]) => {
+      perfEnd('league-stats:raw-innings', {
+        battingRows: batm.data?.length ?? 0,
+        bowlingRows: bowm.data?.length ?? 0,
+      });
       if (cancelled) return;
       // Per-innings errors don't block the main UI — log and continue.
       if (batm.error || bowm.error) {
