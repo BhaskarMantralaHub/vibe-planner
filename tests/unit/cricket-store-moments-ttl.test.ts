@@ -178,4 +178,78 @@ describe('loadMoments — TTL guard', () => {
     expect(seen).toContain(true);
     expect(useCricketStore.getState().loading).toBe(false);
   });
+
+  /**
+   * Defensive parity with loadAll: its TTL-skip path clears `loading`.
+   * The store's initial `loading` is true, so a skip that left it alone
+   * could strand a spinner if a future caller ever hits that state.
+   */
+  it('clears loading on the skip path, like loadAll does', async () => {
+    useCricketStore.setState({
+      galleryLoadedAt: Date.now(),
+      galleryLoadedTeamId: 'team-1',
+      loading: true,
+    });
+
+    await useCricketStore.getState().loadMoments(ADMIN_USER.id);
+
+    expect(mockClient.from).not.toHaveBeenCalled();
+    expect(useCricketStore.getState().loading).toBe(false);
+  });
+
+  /**
+   * hasGalleryData must be team-scoped, matching loadAll's hasData: a
+   * freshness stamp left by another team says nothing about whether THIS
+   * team has gallery data on screen, so the first load for this team
+   * still blanks.
+   */
+  it('blanks when lastLoadedAt belongs to another team', async () => {
+    configureFrom({ cricket_gallery: GALLERY_POSTS });
+    useCricketStore.setState({
+      lastLoadedAt: Date.now(),
+      lastLoadedTeamId: 'team-2',
+    });
+
+    const seen: boolean[] = [];
+    const unsub = useCricketStore.subscribe((st) => seen.push(st.loading));
+    await useCricketStore.getState().loadMoments(ADMIN_USER.id);
+    unsub();
+
+    expect(seen).toContain(true);
+    expect(useCricketStore.getState().galleryLoadedTeamId).toBe('team-1');
+  });
+
+  it('blanks when galleryLoadedAt belongs to another team', async () => {
+    configureFrom({ cricket_gallery: GALLERY_POSTS });
+    // Stale as well as foreign, so the load really runs; the point is
+    // that the foreign stamp must not count as "data exists".
+    useCricketStore.setState({
+      galleryLoadedAt: Date.now() - 180_001,
+      galleryLoadedTeamId: 'team-2',
+    });
+
+    const seen: boolean[] = [];
+    const unsub = useCricketStore.subscribe((st) => seen.push(st.loading));
+    await useCricketStore.getState().loadMoments(ADMIN_USER.id);
+    unsub();
+
+    expect(seen).toContain(true);
+    expect(useCricketStore.getState().galleryLoadedTeamId).toBe('team-1');
+  });
+
+  it('does not blank when lastLoadedAt is this team\'s (loadAll filled the gallery)', async () => {
+    configureFrom({ cricket_gallery: GALLERY_POSTS });
+    useCricketStore.setState({
+      lastLoadedAt: Date.now(),
+      lastLoadedTeamId: 'team-1',
+    });
+
+    const seen: boolean[] = [];
+    const unsub = useCricketStore.subscribe((st) => seen.push(st.loading));
+    await useCricketStore.getState().loadMoments(ADMIN_USER.id);
+    unsub();
+
+    expect(seen).not.toContain(true);
+    expect(useCricketStore.getState().gallery).toEqual(GALLERY_POSTS);
+  });
 });

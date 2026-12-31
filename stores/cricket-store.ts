@@ -427,7 +427,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
 
   loadMoments: async (userId: string) => {
     const GALLERY_STALE_MS = 180_000; // 3 minutes — same TTL as loadAll
-    const { galleryLoadedAt, galleryLoadedTeamId, lastLoadedAt } = get();
+    const { galleryLoadedAt, galleryLoadedTeamId, lastLoadedAt, lastLoadedTeamId } = get();
     const teamId = getCurrentTeamId();
 
     // Skip if the gallery was loaded for this team within the TTL. The
@@ -440,6 +440,7 @@ export const useCricketStore = create<CricketState>((set, get) => ({
       galleryLoadedTeamId === teamId &&
       Date.now() - galleryLoadedAt < GALLERY_STALE_MS
     ) {
+      set({ loading: false });
       return;
     }
 
@@ -448,7 +449,9 @@ export const useCricketStore = create<CricketState>((set, get) => ({
     // load) keeps the feed on screen; TopProgressBar shows it instead.
     // lastLoadedAt counts as "data exists" because loadAll fills the
     // gallery too.
-    const hasGalleryData = galleryLoadedAt !== null || lastLoadedAt !== null;
+    const hasGalleryData =
+      (galleryLoadedAt !== null && galleryLoadedTeamId === teamId) ||
+      (lastLoadedAt !== null && lastLoadedTeamId === teamId);
     if (!hasGalleryData) set({ loading: true });
     let perfToken: string | undefined;
     const ui = useUIStore.getState();
