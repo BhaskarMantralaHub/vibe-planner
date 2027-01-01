@@ -1,4 +1,4 @@
-import { Brain, IdCard, ShieldCheck, CalendarRange, Images, HandCoins, Trophy, Wallet, Users, Home } from 'lucide-react';
+import { Brain, IdCard, ShieldCheck, CalendarDays, CalendarRange, Images, HandCoins, Trophy, Wallet, Users, Home } from 'lucide-react';
 // MdScoreboard + ChartColumnBig retained only for the commented-out Live Scoring
 // and Practice Stats entries below; restore the imports when re-enabling.
 import UmpireIcon from '@/components/icons/UmpireIcon';
@@ -214,5 +214,21 @@ export const tools: Tool[] = [
     // platform admin also sees users and activity.
     description: 'Season, invite link & users.',
     roles: ['admin'],
+  },
+  {
+    // "Dates" — the personal tracker (renewals, birthdays, deadlines).
+    // Live, unlike the retired personal tools at the top of this file: the
+    // data is personal and RLS-scoped to the signed-in user alone. No
+    // `feature` on purpose — profiles.features has no 'dates' value, so
+    // gating on one would hide the entry from the only person it is for;
+    // roles carry it instead. Sits last in the array (Home must lead it —
+    // lib-nav.test.ts pins that); the 'personal' group is what places it
+    // in the menu's personal section.
+    name: 'Dates',
+    group: 'personal',
+    href: '/dates',
+    icon: <CalendarDays size={22} />,
+    description: 'Renewals, birthdays & deadlines.',
+    roles: ['toolkit', 'admin'],
   },
 ];

@@ -141,6 +141,13 @@ describe('lib/nav', () => {
   it('toolkit tools have vibe-planner or id-tracker feature', () => {
     const toolkitTools = tools.filter((t) => t.roles?.includes('toolkit'));
     for (const tool of toolkitTools) {
+      // Dates is the one deliberate exception: it is feature-free by design
+      // (profiles.features has no 'dates' value — see lib/nav.tsx), so it
+      // is role-gated exactly like Admin.
+      if (tool.name === 'Dates') {
+        expect(tool.feature).toBeUndefined();
+        continue;
+      }
       expect(['vibe-planner', 'id-tracker']).toContain(tool.feature);
     }
   });
@@ -180,8 +187,10 @@ describe('lib/nav', () => {
       if (!t.roles) return true;
       return t.roles.some((r) => adminAccess.includes(r));
     });
-    // Only Admin tool visible (role-gated, no feature)
-    expect(visible.length).toBe(1);
-    expect(visible[0].name).toBe('Admin');
+    // Only the role-gated, feature-free tools are visible: Admin, and the
+    // personal Dates tracker (roles toolkit/admin, deliberately no feature
+    // — profiles.features has no 'dates' value to gate on).
+    expect(visible.length).toBe(2);
+    expect(visible.map((t) => t.name)).toEqual(['Admin', 'Dates']);
   });
 });
