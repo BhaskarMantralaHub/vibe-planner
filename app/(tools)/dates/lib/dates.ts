@@ -253,3 +253,34 @@ export function countdownLabel(event: DescribedEvent): string {
   if (event.daysUntil === 1) return 'Tomorrow';
   return `in ${event.daysUntil} d`;
 }
+
+/* ── WhatsApp share ─────────────────────────────────────────────────── */
+
+/**
+ * The countdown the way a person writes it in a message — full words,
+ * where the row chip stays terse ("in 5 d"). Today/Tomorrow carry over.
+ */
+function shareCountdown(event: DescribedEvent): string {
+  if (event.daysUntil === 0) return 'Today';
+  if (event.daysUntil === 1) return 'Tomorrow';
+  if (event.daysUntil > 1) return `in ${event.daysUntil} days`;
+  if (event.daysUntil === -1) return '1 day ago';
+  return `${-event.daysUntil} days ago`;
+}
+
+/**
+ * The WhatsApp share text for one event: the title, the occurrence on
+ * display with its countdown (plus " · Done" when it is done), and the
+ * notes when the event has any. Plain text only — it has to read right
+ * pasted into any chat, with no markup that can render wrong (the same
+ * rule lib/duty-share follows for its messages).
+ */
+export function buildWhatsAppShareText(event: DescribedEvent): string {
+  const lines = [
+    event.row.title,
+    `${formatOccurrence(event.occurrence)} · ${shareCountdown(event)}${event.status === 'done' ? ' · Done' : ''}`,
+  ];
+  const notes = event.row.notes?.trim();
+  if (notes) lines.push(notes);
+  return lines.join('\n');
+}

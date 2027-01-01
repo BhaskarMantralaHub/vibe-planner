@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Check, Plus, Trash2 } from 'lucide-react';
+import { CalendarClock, CalendarDays, Check, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react';
+import { FaWhatsapp } from 'react-icons/fa';
 import { toast } from 'sonner';
 import {
+  ActionSheet,
   Button,
   Dialog,
   DialogContent,
@@ -12,14 +14,17 @@ import {
   EmptyState,
   Skeleton,
   Text,
+  type CardMenuItem,
 } from '@/components/ui';
 import { getSupabaseClient, isCloudMode } from '@/lib/supabase/client';
 import { useAuthStore } from '@/stores/auth-store';
 import { haptic } from '@/lib/haptics';
+import { whatsappShareUrl } from '@/lib/duty-share';
 import DateForm, { type DateFormValues } from './DateForm';
 import {
   CATEGORY_META,
   RECURRENCE_LABELS,
+  buildWhatsAppShareText,
   countdownLabel,
   formatOccurrence,
   groupEvents,
@@ -47,24 +52,49 @@ function CountdownChip({ event }: { event: DescribedEvent }) {
   );
 }
 
-function DateRow({ event, muted, onOpen }: { event: DescribedEvent; muted?: boolean; onOpen: () => void }) {
+function DateRow({
+  event,
+  muted,
+  onOpen,
+  onMenu,
+}: {
+  event: DescribedEvent;
+  muted?: boolean;
+  onOpen: () => void;
+  onMenu: () => void;
+}) {
   const meta = CATEGORY_META[event.row.category];
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex w-full items-center gap-3 px-3.5 py-2.5 min-h-11 text-left cursor-pointer active:bg-[var(--fill)]"
-      style={muted ? { opacity: 0.62 } : undefined}
-    >
-      <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ background: meta.color }} aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium text-[var(--text)]">{event.row.title}</span>
-        <span className="block text-[12.5px] text-[var(--muted)]">
-          {formatOccurrence(event.occurrence)} · {RECURRENCE_LABELS[event.row.recurrence]}
+    <div className="flex w-full items-center" style={muted ? { opacity: 0.62 } : undefined}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 min-h-11 text-left cursor-pointer active:bg-[var(--fill)]"
+      >
+        <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ background: meta.color }} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-medium text-[var(--text)]">{event.row.title}</span>
+          <span className="block text-[12.5px] text-[var(--muted)]">
+            {formatOccurrence(event.occurrence)} · {RECURRENCE_LABELS[event.row.recurrence]}
+          </span>
         </span>
-      </span>
-      <CountdownChip event={event} />
-    </button>
+        <CountdownChip event={event} />
+      </button>
+      {/* The row's "···" menu — a sibling of the row button, never nested
+          inside it, with its own 44px target. Opening it gets no haptic;
+          the ActionSheet buzzes 'selection' when an item is picked. */}
+      <button
+        type="button"
+        aria-label={`Actions for ${event.row.title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onMenu();
+        }}
+        className="mr-1 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-[var(--muted)] cursor-pointer active:bg-[var(--fill)]"
+      >
+        <Ellipsis size={18} />
+      </button>
+    </div>
   );
 }
 
@@ -74,7 +104,10 @@ export default function DatesBoard() {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ImportantDate | null>(null);
+  const [focusDateField, setFocusDateField] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ImportantDate | null>(null);
+  const [menuEvent, setMenuEvent] = useState<DescribedEvent | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // "Today" is fixed for the life of this mount — occurrences and
   // countdowns are day-granular, so nothing here needs a ticking clock.
@@ -182,12 +215,52 @@ export default function DatesBoard() {
 
   const openAdd = () => {
     setEditing(null);
+    setFocusDateField(false);
     setFormOpen(true);
   };
-  const openEdit = (row: ImportantDate) => {
+  const openEdit = (row: ImportantDate, focusDate = false) => {
     setEditing(row);
+    setFocusDateField(focusDate);
     setFormOpen(true);
   };
+
+  const openMenu = (event: DescribedEvent) => {
+    setMenuEvent(event);
+    setMenuOpen(true);
+  };
+
+  // The row "···" sheet — the Home duty menu's ActionSheet pattern and
+  // item shape, not a new menu component. "Change date" is the edit
+  // sheet landed on its date field; for a recurring event that moves
+  // the anchor, and every future occurrence moves with it.
+  const menuItems: CardMenuItem[] = menuEvent
+    ? [
+        {
+          label: 'Edit',
+          icon: <Pencil size={15} />,
+          color: 'var(--text)',
+          onClick: () => openEdit(menuEvent.row),
+        },
+        {
+          label: 'Change date',
+          icon: <CalendarClock size={15} />,
+          color: 'var(--text)',
+          onClick: () => openEdit(menuEvent.row, true),
+        },
+        {
+          label: 'Share via WhatsApp',
+          icon: <FaWhatsapp size={15} />,
+          color: '#25D366',
+          onClick: () => {
+            window.open(
+              whatsappShareUrl(buildWhatsAppShareText(menuEvent)),
+              '_blank',
+              'noopener,noreferrer',
+            );
+          },
+        },
+      ]
+    : [];
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pt-5 pb-10">
@@ -243,7 +316,12 @@ export default function DatesBoard() {
               </Text>
               <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden">
                 {group.items.map((event) => (
-                  <DateRow key={event.row.id} event={event} onOpen={() => openEdit(event.row)} />
+                  <DateRow
+                    key={event.row.id}
+                    event={event}
+                    onOpen={() => openEdit(event.row)}
+                    onMenu={() => openMenu(event)}
+                  />
                 ))}
               </div>
             </section>
@@ -256,7 +334,13 @@ export default function DatesBoard() {
               </Text>
               <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden">
                 {grouped.past.map((event) => (
-                  <DateRow key={event.row.id} event={event} muted onOpen={() => openEdit(event.row)} />
+                  <DateRow
+                    key={event.row.id}
+                    event={event}
+                    muted
+                    onOpen={() => openEdit(event.row)}
+                    onMenu={() => openMenu(event)}
+                  />
                 ))}
               </div>
             </section>
@@ -264,11 +348,25 @@ export default function DatesBoard() {
         </div>
       )}
 
+      <ActionSheet
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        title="Date actions"
+        heading={menuEvent?.row.title}
+        detail={
+          menuEvent
+            ? `${formatOccurrence(menuEvent.occurrence)} · ${RECURRENCE_LABELS[menuEvent.row.recurrence]}`
+            : undefined
+        }
+        items={menuItems}
+      />
+
       {formOpen && (
         <DateForm
           key={editing?.id ?? 'new'}
           open={formOpen}
           initial={editing}
+          focusDate={focusDateField}
           today={today}
           onClose={() => setFormOpen(false)}
           onSave={handleSave}

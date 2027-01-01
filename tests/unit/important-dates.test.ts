@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildWhatsAppShareText,
   countdownLabel,
   dateKey,
   describeEvent,
@@ -142,6 +143,58 @@ describe('describeEvent — status', () => {
     expect(countdownLabel(desc(row({ event_date: '2027-01-22' }), '2026-12-31'))).toBe('in 22 d');
     expect(countdownLabel(desc(row({ event_date: '2026-12-25' }), '2026-12-31'))).toBe('6 d ago');
     expect(countdownLabel(desc(row({ event_date: '2026-12-25', last_done_on: '2026-12-24' }), '2026-12-31'))).toBe('Done');
+  });
+});
+
+describe('buildWhatsAppShareText', () => {
+  const share = (r: ImportantDate, today: string) => buildWhatsAppShareText(desc(r, today));
+
+  it('upcoming with notes: title, shown occurrence with countdown, then the notes', () => {
+    const r = row({
+      title: 'Vijayawada electricity',
+      event_date: '2027-01-05',
+      recurrence: 'monthly',
+      notes: 'Pay from the payments app',
+    });
+    expect(share(r, '2026-12-31')).toBe(
+      'Vijayawada electricity\nTue, Jan 5, 2027 · in 5 days\nPay from the payments app',
+    );
+  });
+
+  it('without notes the text is exactly two lines', () => {
+    const r = row({ title: 'Fisher v. Upgrade claim deadline', event_date: '2027-01-22', recurrence: 'once' });
+    expect(share(r, '2026-12-31')).toBe(
+      'Fisher v. Upgrade claim deadline\nFri, Jan 22, 2027 · in 22 days',
+    );
+  });
+
+  it('blank notes count as no notes', () => {
+    const r = row({ title: 'Tesla insurance renewal', event_date: '2027-02-13', notes: '   ' });
+    expect(share(r, '2026-12-31').split('\n')).toHaveLength(2);
+  });
+
+  it('a passed one-off counts back in full words', () => {
+    const r = row({ title: 'RO filters delivery', event_date: '2026-12-28', recurrence: 'once' });
+    expect(share(r, '2026-12-31')).toBe('RO filters delivery\nMon, Dec 28, 2026 · 3 days ago');
+    const yesterday = row({ title: 'Yesterday thing', event_date: '2026-12-30', recurrence: 'once' });
+    expect(share(yesterday, '2026-12-31')).toContain('· 1 day ago');
+  });
+
+  it('today reads Today, tomorrow reads Tomorrow', () => {
+    expect(share(row({ event_date: '2026-12-31' }), '2026-12-31')).toContain('· Today');
+    expect(share(row({ event_date: '2027-01-01' }), '2026-12-31')).toContain('· Tomorrow');
+  });
+
+  it('a done event appends Done after the countdown', () => {
+    const r = row({
+      title: 'Fisher v. Upgrade claim deadline',
+      event_date: '2027-01-22',
+      recurrence: 'once',
+      last_done_on: '2026-12-30',
+    });
+    expect(share(r, '2026-12-31')).toBe(
+      'Fisher v. Upgrade claim deadline\nFri, Jan 22, 2027 · in 22 days · Done',
+    );
   });
 });
 

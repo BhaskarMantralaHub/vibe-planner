@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, RotateCcw, Trash2 } from 'lucide-react';
 import { Button, ComposerModal, Input, SegmentedControl, Text } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
@@ -30,6 +30,11 @@ interface DateFormProps {
   open: boolean;
   /** The row being edited, or null when adding a new date. */
   initial: ImportantDate | null;
+  /**
+   * Land with the date field focused — set by the row menu's
+   * "Change date", the one flow that exists to change the date.
+   */
+  focusDate?: boolean;
   today: DateParts;
   onClose: () => void;
   onSave: (values: DateFormValues, existing: ImportantDate | null) => Promise<boolean>;
@@ -47,6 +52,7 @@ const RECURRENCE_OPTIONS = (Object.keys(RECURRENCE_LABELS) as Recurrence[]).map(
 export default function DateForm({
   open,
   initial,
+  focusDate = false,
   today,
   onClose,
   onSave,
@@ -63,6 +69,21 @@ export default function DateForm({
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+
+  // "Change date" arrives with the date field focused and scrolled into
+  // view. The delay lets the sheet finish opening — focusing mid-slide
+  // gets swallowed, and the scroll would fight the animation.
+  useEffect(() => {
+    if (!open || !focusDate) return;
+    const t = setTimeout(() => {
+      const el = dateInputRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [open, focusDate]);
 
   // The status section always describes the SAVED row (with the local
   // done stamp applied), never half-typed form values.
@@ -136,6 +157,7 @@ export default function DateForm({
         />
 
         <Input
+          ref={dateInputRef}
           label="Date"
           type="date"
           value={date}
